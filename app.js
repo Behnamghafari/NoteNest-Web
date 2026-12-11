@@ -320,22 +320,24 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       batches.push(batch);
     }
 
-    const baselineRevisions = new Map();
-    for (const note of state.notes) {
-      baselineRevisions.set(makeEntityRevisionKey("note", note.id), {
-        updatedAt: note.updatedAt, deviceId: "", changeId: ""
-      });
-    }
-    for (const folder of state.folders) {
-      baselineRevisions.set(makeEntityRevisionKey("folder", folder.id), {
-        updatedAt: folder.updatedAt, deviceId: "", changeId: ""
-      });
-    }
+    if (!batches.length) return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
 
     const store = await openSyncStore();
     try {
       await store.getOrCreateDeviceId();
-      const runReplay = () => replayRemoteBatches({
+      const runReplay = () => {
+        const baselineRevisions = new Map();
+        for (const note of state.notes) {
+          baselineRevisions.set(makeEntityRevisionKey("note", note.id), {
+            updatedAt: note.updatedAt, deviceId: "", changeId: ""
+          });
+        }
+        for (const folder of state.folders) {
+          baselineRevisions.set(makeEntityRevisionKey("folder", folder.id), {
+            updatedAt: folder.updatedAt, deviceId: "", changeId: ""
+          });
+        }
+        return replayRemoteBatches({
         batches,
         store,
         baselineRevisions,
@@ -366,7 +368,8 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
           }
         },
         persistState: async () => { await writeEncryptedVault(); }
-      });
+        });
+      };
 
       // The Web Locks API prevents two tabs from persisting competing snapshots
       // while advancing the same durable remote cursors.
