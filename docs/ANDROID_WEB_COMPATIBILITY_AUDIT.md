@@ -71,3 +71,10 @@ No production bidirectional sync or writable UI until:
 - duplicate, gap, overlap, tombstone, and concurrent-edit tests pass;
 - Drive retry/stale-state tests pass;
 - existing Android data is unchanged by the Web client.
+
+
+## Phase 2 implementation progress
+
+The Web branch now contains an isolated IndexedDB persistence module (`vault-sync-store.js`) with stores for a stable browser device ID, atomic outbox sequence allocation, per-device remote cursors, applied-batch deduplication, entity revision/tombstone records, and immutable encrypted outbox documents. Pure validation tests cover sequence-range and revision-key invariants.
+
+This is persistence infrastructure only: the current read-only UI does not yet call the store, does not create outbound batches, and does not publish to Google Drive. Browser-level IndexedDB transaction tests and integration with the batch replay engine remain required before this milestone can be considered complete.
