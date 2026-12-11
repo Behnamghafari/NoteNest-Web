@@ -78,3 +78,12 @@ No production bidirectional sync or writable UI until:
 The Web branch now contains an isolated IndexedDB persistence module (`vault-sync-store.js`) with stores for a stable browser device ID, atomic outbox sequence allocation, per-device remote cursors, applied-batch deduplication, entity revision/tombstone records, and immutable encrypted outbox documents. Pure validation tests cover sequence-range and revision-key invariants.
 
 This is persistence infrastructure only: the current read-only UI does not yet call the store, does not create outbound batches, and does not publish to Google Drive. Browser-level IndexedDB transaction tests and integration with the batch replay engine remain required before this milestone can be considered complete.
+
+
+## Phase 2 replay integration progress
+
+The Web client now routes downloaded Android-compatible encrypted batches through a cursor-aware replay engine. It resumes each device from its durable next-sequence cursor, skips already-consumed batches, rejects gaps and overlaps, compares per-entity revisions, and retains delete tombstones. For each batch, it writes the encrypted browser snapshot before atomically committing the applied-batch ledger, revision updates, and remote cursor in IndexedDB. A crash between snapshot persistence and cursor commit therefore causes a safe idempotent replay rather than a skipped batch.
+
+Replay is serialized across tabs with the Web Locks API. When batches exist and the browser lacks this capability, replay fails closed instead of risking competing snapshot writes. The latest regression suite covers deduplication, gaps, overlaps, stale revisions, tombstones, and the rule that a failed encrypted snapshot write must not advance the cursor.
+
+Remaining release gates: browser-native IndexedDB transaction tests, real Android-produced encrypted fixtures, conflict/recovery tests under multiple tabs and storage failures, and explicit local/shared scope privacy verification. Drive writes remain disabled.
