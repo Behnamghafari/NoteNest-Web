@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createDriveAccountBinding } from "./drive-account-binding.js";
 import assert from "node:assert/strict";
 import {
   derivePasswordKey, createVaultKey, createRecoveryKey,
@@ -96,4 +97,46 @@ test("Android snapshot v1 note lock metadata and font size survive Web round-tri
   );
   const decoded = await decryptSnapshotDocument(encrypted, key);
   assert.deepEqual(decoded.notes[0], snapshot.notes[0]);
+});
+
+
+function memoryStorage(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, String(value)); }
+  };
+}
+
+test("staging a Google account does not bind it before vault unlock", () => {
+  const storage = memoryStorage();
+  const binding = createDriveAccountBinding(storage, "account");
+  binding.stage("candidate-account");
+  assert.equal(storage.getItem("account"), null);
+  assert.equal(binding.getBoundFingerprint(), null);
+});
+
+test("failed unlock discards the candidate and preserves any existing binding", () => {
+  const storage = memoryStorage({ account: "previous-account" });
+  const binding = createDriveAccountBinding(storage, "account");
+  binding.stage("other-account");
+  // The caller discards the candidate when unlock/replay fails.
+  binding.discard();
+  assert.equal(storage.getItem("account"), "previous-account");
+
+  const emptyStorage = memoryStorage();
+  const emptyBinding = createDriveAccountBinding(emptyStorage, "account");
+  emptyBinding.stage("failed-account");
+  emptyBinding.discard();
+  assert.equal(emptyStorage.getItem("account"), null);
+});
+
+test("successful vault unlock commits the candidate and can replace a stale binding", () => {
+  const storage = memoryStorage({ account: "stale-account" });
+  const binding = createDriveAccountBinding(storage, "account");
+  binding.stage("verified-account");
+  assert.equal(storage.getItem("account"), "stale-account");
+  assert.equal(binding.commit(), true);
+  assert.equal(storage.getItem("account"), "verified-account");
+  assert.equal(binding.commit(), false);
 });
