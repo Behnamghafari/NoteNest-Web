@@ -112,11 +112,18 @@ export async function openSyncStore({
       return row || { deviceId, nextSequence: 1 };
     },
 
-    async commitRemoteBatch({ deviceId, batchId, firstSequence, lastSequence, appliedAt = Date.now() }) {
+    async commitRemoteBatch({ deviceId, batchId, firstSequence, lastSequence, revisions = [], appliedAt = Date.now() }) {
       if (typeof deviceId !== "string" || !deviceId) throw new TypeError("deviceId is required.");
       if (typeof batchId !== "string" || !batchId) throw new TypeError("batchId is required.");
       validateSequenceRange(firstSequence, lastSequence);
-      const tx = transaction([STORES.cursors, STORES.applied], "readwrite");
+      if (!Array.isArray(revisions)) throw new TypeError("revisions must be an array.");
+      revisions.forEach(item => {
+        if (!item || typeof item.entityKey !== "string" || !item.entityKey ||
+            !item.revision || typeof item.revision !== "object" || typeof item.tombstone !== "boolean") {
+          throw new TypeError("Invalid revision update.");
+        }
+      });
+      const tx = transaction([STORES.cursors, STORES.applied, STORES.revisions], "readwrite");
       const done = transactionDone(tx);
       const cursors = tx.objectStore(STORES.cursors);
       const applied = tx.objectStore(STORES.applied);
@@ -139,15 +146,24 @@ export async function openSyncStore({
       }
       applied.put({ batchId, deviceId, firstSequence, lastSequence, appliedAt });
       cursors.put({ deviceId, nextSequence: lastSequence + 1, updatedAt: appliedAt });
+      const revisionStore = tx.objectStore(STORES.revisions);
+      revisions.forEach(item => revisionStore.put({
+        entityKey: item.entityKey, revision: item.revision, tombstone: item.tombstone, updatedAt: appliedAt
+      }));
       await done;
       return { status: "applied", nextSequence: lastSequence + 1 };
     },
 
-    async getRevision(entityKey) {
+    async getRevisionRecord(entityKey) {
       const tx = transaction([STORES.revisions]);
       const done = transactionDone(tx);
       const row = await requestResult(tx.objectStore(STORES.revisions).get(entityKey));
       await done;
+      return row || null;
+    },
+
+    async getRevision(entityKey) {
+      const row = await this.getRevisionRecord(entityKey);
       return row?.revision ?? null;
     },
 
