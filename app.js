@@ -1,6 +1,12 @@
 import * as VaultCrypto from "./vault-crypto.js";
+import { createDriveAccountBinding } from "./drive-account-binding.js";
 import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
 import * as GoogleDrive from "./google-drive.js";
+import * as SyncBatch from "./vault-sync-batch.js";
+import * as SessionVault from "./session-vault.js";
+import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
+import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
+import { replayRemoteBatches } from "./vault-sync-replay.js";
 
 (() => {
   "use strict";
@@ -10,7 +16,7 @@ import * as GoogleDrive from "./google-drive.js";
   const PREFS_STORAGE_KEY = "notenest.web.prefs.v1";
   const state = { notes: [], folders: [], filter: "all", folderId: null, activeId: null, dirty: false, dark: false };
   let vaultKey = null, passwordWrappedKey = null, recoveryWrappedKey = null, saveQueue = Promise.resolve();
-  let pendingSetup = null, unlockUsesRecovery = false;
+  let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [];
   const fa = new Intl.NumberFormat("fa-IR");
   let saveTimer = null, toastTimer = null;
 
@@ -21,11 +27,11 @@ import * as GoogleDrive from "./google-drive.js";
   function toSnapshot() {
     return { schemaVersion: 1, exportedAt: Date.now(),
       folders: state.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt })),
-      notes: state.notes.map(n => ({ syncId:n.id, title:n.title, content:n.content, folderSyncId:n.folderId ?? null, isFavorite:n.favorite===true, createdAt:n.createdAt, updatedAt:n.updatedAt })) };
+      notes: state.notes.map(noteToSnapshot) };
   }
   function applySnapshot(s) {
     state.folders=s.folders.map(f=>({id:f.syncId,name:f.name,parentSyncId:f.parentSyncId??null,createdAt:f.createdAt,updatedAt:f.updatedAt}));
-    state.notes=s.notes.map(n=>({id:n.syncId,title:n.title,content:n.content,folderId:n.folderSyncId??null,favorite:n.isFavorite,createdAt:n.createdAt,updatedAt:n.updatedAt}));
+    state.notes=s.notes.map(noteFromSnapshot);
   }
   function importLegacyData() {
     try {
@@ -54,20 +60,61 @@ import * as GoogleDrive from "./google-drive.js";
   function showUnlock(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=false;$("vaultGateTitle").textContent="باز کردن خزانه";$("vaultGateDescription").textContent="برای دسترسی به یادداشت‌ها، رمز عبور یا کلید بازیابی را وارد کن."; }
   async function bootstrap(){
     loadPreferences();
-    const stored=localStorage.getItem(VAULT_STORAGE_KEY);
-    if(!stored){importLegacyData();showSetup();}
-    else {try{pendingSetup=JSON.parse(stored);VaultCrypto.validateEnvelope(pendingSetup);showUnlock();}
-      catch{showUnlock();gateError("ساختار خزانه معتبر نیست؛ داده‌ها را حذف نکن.");}}
+    $("vaultSetupForm").hidden=true;
+    $("vaultUnlockForm").hidden=true;
+    $("vaultRecoveryStep").hidden=true;
+    $("vaultGateTitle").textContent="اتصال به دفترچهٔ گوگل‌درایو";
+    $("vaultGateDescription").textContent="در حال بازیابی نشست قبلی…";
+    $("driveConnect").hidden=false;
     if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+    if (localStorage.getItem(DRIVE_ACCOUNT_KEY)) {
+      $("driveConnect").disabled = true;
+      $("driveConnect").textContent = "در حال اتصال دوباره…";
+      try {
+        await loadDriveVault({ silent: true });
+      } catch (error) {
+        $("driveConnect").hidden = false;
+        $("driveConnect").disabled = false;
+        $("driveConnect").textContent = "اتصال دوباره به گوگل‌درایو";
+        $("vaultGateDescription").textContent = "برای ادامه، اتصال گوگل را دوباره تأیید کن.";
+        showToast(error?.message || "بازیابی اتصال گوگل انجام نشد.");
+      }
+    }
   }
-  async function unlockVault(secret){
-    const e=pendingSetup;
-    const key=unlockUsesRecovery?await VaultCrypto.unwrapVaultKeyWithRecoveryKey(e.recoveryWrappedKey,secret):await VaultCrypto.unwrapVaultKeyWithPassword(e.passwordWrappedKey,secret);
+  async function openVaultWithKey(key) {
+    const e = pendingSetup;
     try {
-      const snapshot=await VaultCrypto.decryptSnapshotDocument(new TextEncoder().encode(JSON.stringify(e)),key);
-      vaultKey=key;passwordWrappedKey=e.passwordWrappedKey;recoveryWrappedKey=e.recoveryWrappedKey;applySnapshot(snapshot);
-      $("vaultSecret").value="";$("vaultRecoverySecret").value="";revealApp();
-    } catch(error) { key.fill(0); throw error; }
+      const snapshot = await VaultCrypto.decryptSnapshotDocument(new TextEncoder().encode(JSON.stringify(e)), key);
+      applySnapshot(snapshot);
+      vaultKey = key;
+      passwordWrappedKey = e.passwordWrappedKey;
+      recoveryWrappedKey = e.recoveryWrappedKey;
+      await applyRemoteBatches(key);
+      // Commit the candidate Google account only after cryptographic unlock and
+      // remote replay have both succeeded. Failed attempts never pin an account.
+      driveAccountBinding.commit();
+      try {
+        await SessionVault.storeSessionVaultKey(key);
+      } catch {
+        showToast("این مرورگر امکان نگهداری نشست را نداد؛ ممکن است پس از رفرش دوباره رمز بخواهد.");
+      }
+      $("vaultSecret").value = "";
+      $("vaultRecoverySecret").value = "";
+      revealApp();
+    } catch (error) {
+      key.fill(0);
+      if (vaultKey === key) vaultKey = null;
+      passwordWrappedKey = null;
+      recoveryWrappedKey = null;
+      throw error;
+    }
+  }
+  async function unlockVault(secret) {
+    const e = pendingSetup;
+    const key = unlockUsesRecovery
+      ? await VaultCrypto.unwrapVaultKeyWithRecoveryKey(e.recoveryWrappedKey, secret)
+      : await VaultCrypto.unwrapVaultKeyWithPassword(e.passwordWrappedKey, secret);
+    return openVaultWithKey(key);
   }
   function id() { return crypto.randomUUID(); }
   function dateLabel(ts) {
@@ -105,7 +152,7 @@ import * as GoogleDrive from "./google-drive.js";
     $("resultCount").textContent = fa.format(notes.length) + " یادداشت";
     $("emptyState").hidden = notes.length > 0;
     notes.forEach(note => {
-      const card=document.createElement("article");card.className="note-card";card.tabIndex=0;card.setAttribute("role","button");card.setAttribute("aria-label","ویرایش "+(note.title||"یادداشت بدون عنوان"));
+      const card=document.createElement("article");card.className="note-card";card.tabIndex=0;card.setAttribute("role","button");card.setAttribute("aria-label","مشاهدهٔ "+(note.title||"یادداشت بدون عنوان"));
       const title=document.createElement("h3");title.textContent=note.title||"بدون عنوان";
       const preview=document.createElement("p");preview.className="note-preview";preview.textContent=note.content||"یادداشتی بدون متن";
       const footer=document.createElement("footer");const folder=document.createElement("span");folder.className="note-folder";folder.textContent=folderName(note.folderId);
@@ -130,17 +177,19 @@ import * as GoogleDrive from "./google-drive.js";
   }
   function openEditor(noteId=null) {
     let note=state.notes.find(n=>n.id===noteId);
-    if(!note){const now=Date.now();note={id:id(),title:"",content:"",folderId:state.filter==="folder"?state.folderId:null,favorite:false,createdAt:now,updatedAt:now};state.notes.unshift(note);}
+    if(!note){if(readOnlyMode)return;const now=Date.now();note={id:id(),title:"",content:"",folderId:state.filter==="folder"?state.folderId:null,favorite:false,createdAt:now,updatedAt:now};state.notes.unshift(note);}
     state.activeId=note.id;$("noteTitle").value=note.title;$("noteContent").value=note.content;
+    $("noteTitle").readOnly=readOnlyMode;$("noteContent").readOnly=readOnlyMode;$("noteFolder").disabled=readOnlyMode;
     renderFolderOptions(note.folderId);$("favoriteNote").textContent=note.favorite?"★":"☆";
     $("deleteNote").style.visibility=note.title||note.content?"visible":"hidden";
     $("editorFolderLabel").textContent=folderName(note.folderId);$("editorBackdrop").hidden=false;
     $("saveState").textContent="ذخیره‌شده";updateWordCount();setTimeout(()=>$("noteTitle").focus(),30);
   }
   function closeEditor() {
-    commitEditor();$("editorBackdrop").hidden=true;state.activeId=null;render();
+    if(!readOnlyMode)commitEditor();$("editorBackdrop").hidden=true;state.activeId=null;render();
   }
   function commitEditor() {
+    if(readOnlyMode)return;
     const note=state.notes.find(n=>n.id===state.activeId);if(!note)return;
     note.title=$("noteTitle").value;note.content=$("noteContent").value;note.folderId=$("noteFolder").value||null;note.updatedAt=Date.now();
     $("editorFolderLabel").textContent=folderName(note.folderId);
@@ -148,6 +197,7 @@ import * as GoogleDrive from "./google-drive.js";
     $("deleteNote").style.visibility=note.title||note.content?"visible":"hidden";
   }
   function scheduleSave() {
+    if(readOnlyMode)return;
     $("saveState").textContent="در حال ذخیره…";state.dirty=true;clearTimeout(saveTimer);
     saveTimer=setTimeout(()=>{commitEditor();render();},350);
     updateWordCount();
@@ -161,15 +211,17 @@ import * as GoogleDrive from "./google-drive.js";
     if(placeholder)setTimeout(()=>$("dialogInput").focus(),20);
   }
   function addFolder() {
+    if(readOnlyMode)return;
     askDialog("ساخت پوشه","نامی برای پوشه جدید انتخاب کن.","نام پوشه");
   }
   function deleteActive() {
+    if(readOnlyMode)return;
     const note=state.notes.find(n=>n.id===state.activeId);if(!note)return;
     askDialog("حذف یادداشت","آیا از حذف این یادداشت مطمئنی؟");
   }
   function closeSidebar(){$("sidebar").classList.remove("open");}
   document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{state.filter=b.dataset.filter;state.folderId=null;setHeading();render();closeSidebar();}));
-  ["newNote","topNewNote","emptyNewNote"].forEach(idName=>$(idName).addEventListener("click",()=>openEditor()));
+  ["newNote","topNewNote","emptyNewNote"].forEach(idName=>$(idName).addEventListener("click",()=>{if(!readOnlyMode)openEditor();}));
   $("addFolder").addEventListener("click",addFolder);
   $("actionForm").addEventListener("submit",e=>{
     e.preventDefault();const action=e.submitter?.value;$("actionDialog").close();
@@ -187,12 +239,12 @@ import * as GoogleDrive from "./google-drive.js";
   $("editorBackdrop").addEventListener("click",e=>{if(e.target===$("editorBackdrop"))closeEditor();});
   $("noteTitle").addEventListener("input",scheduleSave);$("noteContent").addEventListener("input",scheduleSave);
   $("noteFolder").addEventListener("change",scheduleSave);
-  $("favoriteNote").addEventListener("click",()=>{const n=state.notes.find(x=>x.id===state.activeId);if(!n)return;n.favorite=!n.favorite;$("favoriteNote").textContent=n.favorite?"★":"☆";commitEditor();render();});
+  $("favoriteNote").addEventListener("click",()=>{if(readOnlyMode)return;const n=state.notes.find(x=>x.id===state.activeId);if(!n)return;n.favorite=!n.favorite;$("favoriteNote").textContent=n.favorite?"★":"☆";commitEditor();render();});
   $("deleteNote").addEventListener("click",deleteActive);
   $("searchInput").addEventListener("input",render);$("sortSelect").addEventListener("change",render);
   $("mobileMenu").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("editorBackdrop").hidden)closeEditor();if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="n"){e.preventDefault();openEditor();}});
-  $("vaultSetupForm").addEventListener("submit",async e=>{
+  $("vaultSetupForm").addEventListener("submit",async e=>{if(readOnlyMode){e.preventDefault();return;}
     e.preventDefault();$("vaultError").hidden=true;
     const password=$("vaultPassword").value,confirm=$("vaultPasswordConfirm").value;
     if(password.length<10)return gateError("رمز عبور باید دست‌کم ۱۰ نویسه باشد.");
@@ -210,7 +262,7 @@ import * as GoogleDrive from "./google-drive.js";
     }catch(error){gateError("ساخت خزانه ناموفق بود: "+error.message);}
     finally{$("vaultSetupButton").disabled=false;}
   });
-  $("confirmRecoveryForm").addEventListener("submit",async e=>{
+  $("confirmRecoveryForm").addEventListener("submit",async e=>{if(readOnlyMode){e.preventDefault();return;}
     e.preventDefault();$("vaultError").hidden=true;
     if($("recoveryConfirmation").value.trim()!==pendingSetup.recovery.slice(-6))return gateError("۶ نویسهٔ پایانی کلید بازیابی درست نیست.");
     $("confirmRecoveryButton").disabled=true;
@@ -244,44 +296,208 @@ import * as GoogleDrive from "./google-drive.js";
     if(!$("editorBackdrop").hidden) closeEditor();
     await saveQueue;
     vaultKey?.fill(0);vaultKey=null;state.notes=[];state.folders=[];
+    await SessionVault.clearSessionVaultKey();
     document.querySelector(".app-shell").hidden=true;$("vaultGate").hidden=false;showUnlock();
     $("vaultSecret").value="";$("vaultRecoverySecret").value="";
   });
 
   const DRIVE_ACCOUNT_KEY = "notenest.web.drive-account.v1";
+  const driveAccountBinding = createDriveAccountBinding(localStorage, DRIVE_ACCOUNT_KEY);
   let driveFolderId = null;
+  async function applyRemoteBatches(key) {
+    const batchFiles = driveFiles
+      .filter(file => file.name.startsWith("notenest-sync-v1-"))
+      .map(file => {
+        const match = /^notenest-sync-v1-([0-9a-f-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\\.json$/i.exec(file.name);
+        if (!match) throw new Error("نام یکی از فایل‌های همگام‌سازی معتبر نیست: " + file.name);
+        return { file, deviceId: match[1].toLowerCase(), first: Number(match[2]), last: Number(match[3]) };
+      })
+      .sort((a,b) => a.deviceId.localeCompare(b.deviceId) || a.first-b.first);
+
+    const batches = [];
+    for (const entry of batchFiles) {
+      const bytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(entry.file.id));
+      const batch = await SyncBatch.decodeSyncBatch(bytes, key);
+      if (batch.deviceId.toLowerCase() !== entry.deviceId ||
+          batch.firstSequence !== entry.first || batch.lastSequence !== entry.last) {
+        throw new Error("مشخصات بسته با نام فایل همخوانی ندارد.");
+      }
+      batches.push(batch);
+    }
+
+    if (!batches.length) return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
+
+    const store = await openSyncStore();
+    try {
+      await store.getOrCreateDeviceId();
+      const runReplay = async () => {
+        // Rehydrate the most recently persisted browser snapshot only when its
+        // wrapped-key identity matches the Drive vault currently being opened.
+        const localCopy = localStorage.getItem(VAULT_STORAGE_KEY);
+        if (localCopy) {
+          const localEnvelope = JSON.parse(localCopy);
+          if (JSON.stringify(localEnvelope.passwordWrappedKey) === JSON.stringify(passwordWrappedKey)) {
+            const localSnapshot = await VaultCrypto.decryptSnapshotDocument(
+              new TextEncoder().encode(localCopy), key
+            );
+            applySnapshot(localSnapshot);
+          }
+        }
+
+        const baselineRevisions = new Map();
+        for (const note of state.notes) {
+          baselineRevisions.set(makeEntityRevisionKey("note", note.id), {
+            updatedAt: note.updatedAt, deviceId: "", changeId: ""
+          });
+        }
+        for (const folder of state.folders) {
+          baselineRevisions.set(makeEntityRevisionKey("folder", folder.id), {
+            updatedAt: folder.updatedAt, deviceId: "", changeId: ""
+          });
+        }
+        return replayRemoteBatches({
+        batches,
+        store,
+        baselineRevisions,
+        applyChange: async change => {
+          if (change.operation === "delete") {
+            if (change.entityType === "note") {
+              state.notes = state.notes.filter(note => note.id !== change.entitySyncId);
+            } else {
+              state.folders = state.folders.filter(folder => folder.id !== change.entitySyncId);
+              state.notes.forEach(note => { if (note.folderId === change.entitySyncId) note.folderId = null; });
+              state.folders.forEach(folder => { if (folder.parentSyncId === change.entitySyncId) folder.parentSyncId = null; });
+            }
+            return;
+          }
+
+          const payload = change.payload;
+          if (change.entityType === "note") {
+            const index = state.notes.findIndex(note => note.id === payload.syncId);
+            const item = noteFromSyncPayload(payload);
+            if (index < 0) state.notes.push(item); else state.notes[index] = item;
+          } else {
+            const index = state.folders.findIndex(folder => folder.id === payload.syncId);
+            const item = {
+              id: payload.syncId, name: payload.name, parentSyncId: payload.parentSyncId ?? null,
+              createdAt: payload.createdAt, updatedAt: payload.updatedAt
+            };
+            if (index < 0) state.folders.push(item); else state.folders[index] = item;
+          }
+        },
+        persistState: async () => { await writeEncryptedVault(); }
+        });
+      };
+
+      // The Web Locks API prevents two tabs from persisting competing snapshots
+      // while advancing the same durable remote cursors.
+      if (!navigator.locks?.request) {
+        throw new Error("برای همگام‌سازی امن، مرورگر باید از قفل چندتبّه پشتیبانی کند؛ تب‌های دیگر را ببند و دوباره تلاش کن.");
+      }
+      const summary = await navigator.locks.request("notenest-vault-sync-replay", { mode: "exclusive" }, runReplay);
+      if (summary.appliedBatches || summary.skippedBatches) {
+        showToast(fa.format(summary.appliedBatches) + " بستهٔ جدید اعمال شد.");
+      }
+      return summary;
+    } finally {
+      store.close();
+    }
+  }
   function updateDriveButton() {
     const button = $("driveConnect");
-    const bound = localStorage.getItem(DRIVE_ACCOUNT_KEY);
+    const bound = driveAccountBinding.getBoundFingerprint();
     button.textContent = bound ? "☁ اتصال دوباره به گوگل درایو" : "☁ اتصال به گوگل درایو";
+  }
+  async function loadDriveVault({ silent = false } = {}) {
+    let stage = "آماده‌سازی اتصال";
+    try {
+      if (!GOOGLE_CLIENT_ID) throw new Error("شناسه OAuth وب در drive-config.js تنظیم نشده است.");
+      stage = "دریافت و اعتبارسنجی حساب گوگل";
+      const account = await GoogleDrive.connectGoogleDrive(
+        GOOGLE_CLIENT_ID,
+        GOOGLE_DRIVE_SCOPES,
+        { prompt: "", reuseSession: true, allowInteractive: !silent }
+      );
+      // This is only a candidate until the user successfully unlocks the vault.
+      // A stale or previously failed binding must not block account recovery.
+      driveAccountBinding.stage(account.accountFingerprint);
+      stage = "پیدا کردن پوشه NoteNest در Google Drive";
+      const rootFolder = await GoogleDrive.findNoteNestFolder();
+      if (!rootFolder) throw new Error("پوشهٔ NoteNest در ریشهٔ گوگل‌درایو پیدا نشد. اتصال انجام نشد و می‌توانی بعداً دوباره تلاش کنی.");
+      driveFolderId = rootFolder.id;
+      stage = "خواندن فهرست فایل‌های پوشه NoteNest";
+      driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
+      const namedVaultFiles = driveFiles.filter(file => file.name === "vault-v1.json");
+      const vaultFile = namedVaultFiles.find(file => file.mimeType === "application/json");
+      if (!vaultFile) {
+        if (namedVaultFiles.length) {
+          const types = [...new Set(namedVaultFiles.map(file => file.mimeType || "نوع نامشخص"))].join("، ");
+          throw new Error("فایل vault-v1.json پیدا شد، اما نوع آن application/json نیست (" + types + "). برای جلوگیری از خواندن فایل اشتباه، اتصال متوقف شد.");
+        }
+        throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد. هنوز خزانه‌ای برای نمایش پیدا نشده است.");
+      }
+      stage = "دانلود فایل رمزگذاری‌شده خزانه";
+      const vaultBytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
+      stage = "بررسی ساختار فایل خزانه";
+      const vaultText = new TextDecoder("utf-8", { fatal: true }).decode(vaultBytes);
+      if (!vaultText.trimStart().startsWith("{")) {
+        throw new Error("محتوای فایل vault-v1.json دادهٔ JSON معتبر نیست؛ به‌جای سند رمزگذاری‌شده، پاسخ دیگری دریافت شد. هیچ تغییری در Google Drive انجام نشده است.");
+      }
+      let downloadedEnvelope;
+      try {
+        downloadedEnvelope = JSON.parse(vaultText);
+      } catch {
+        throw new Error("ساختار فایل vault-v1.json خراب یا ناقص است؛ فایل بدون تغییر باقی ماند.");
+      }
+      VaultCrypto.validateEnvelope(downloadedEnvelope);
+      pendingSetup = downloadedEnvelope;
+      $("driveConnect").hidden = true;
+      $("vaultGateTitle").textContent = "باز کردن یادداشت‌های Drive";
+      $("vaultGateDescription").textContent = driveFiles.filter(f => f.name.startsWith("notenest-sync-v1-")).length +
+        " بستهٔ همگام‌سازی پیدا شد.";
+      let sessionKey = null;
+      stage = "بازیابی نشست رمزگشایی قبلی";
+      try {
+        sessionKey = await SessionVault.restoreSessionVaultKey();
+      } catch {
+        await SessionVault.clearSessionVaultKey();
+      }
+      if (sessionKey) {
+        try {
+          stage = "باز کردن خزانه و بازیابی بسته‌های همگام‌سازی";
+          await openVaultWithKey(sessionKey);
+          showToast("نشست قبلی بازیابی شد؛ نیازی به ورود دوباره نیست.");
+          return;
+        } catch {
+          await SessionVault.clearSessionVaultKey();
+          showUnlock();
+          gateError("بازیابی نشست قبلی ناموفق بود؛ دوباره رمز خزانه را وارد کن.");
+        }
+      } else {
+        showUnlock();
+      }
+    } catch (error) {
+      const detail = error?.message || "خطای نامشخص";
+      const diagnostic = "اتصال در مرحلهٔ «" + stage + "» متوقف شد.\n" + detail;
+      gateError(diagnostic);
+      throw new Error(diagnostic);
+    }
   }
   $("driveConnect").addEventListener("click", async () => {
     const button = $("driveConnect");
     button.disabled = true;
     try {
-      if (!GOOGLE_CLIENT_ID) throw new Error("ابتدا OAuth Client ID وب را در فایل drive-config.js قرار بده.");
-      const account = await GoogleDrive.connectGoogleDrive(GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES);
-      const existingBinding = localStorage.getItem(DRIVE_ACCOUNT_KEY);
-      if (existingBinding && existingBinding !== account.accountFingerprint) {
-        GoogleDrive.disconnectGoogleDrive();
-        throw new Error("این خزانه به حساب گوگل دیگری متصل است. برای جلوگیری از جابه‌جایی داده‌ها، اتصال مسدود شد.");
-      }
-      if (!existingBinding) localStorage.setItem(DRIVE_ACCOUNT_KEY, account.accountFingerprint);
-      const rootFolder = await GoogleDrive.ensureNoteNestFolder();
-      const filesFolder = await GoogleDrive.ensureNoteNestFilesFolder(rootFolder.id);
-      driveFolderId = filesFolder.id;
-      const files = await GoogleDrive.listNoteNestFiles(driveFolderId);
-      const vaultExists = files.some(file => file.name === "vault-v1.json");
-      const batches = files.filter(file => file.name.startsWith("notenest-sync-v1-")).length;
-      showToast(vaultExists || batches ? `اتصال برقرار شد؛ ${batches} بستهٔ همگام‌سازی پیدا شد.` : "اتصال برقرار شد؛ پوشهٔ NoteNest آماده است.");
-      button.textContent = "☁ متصل به گوگل درایو";
-      button.title = vaultExists ? "خزانهٔ رمزنگاری‌شده در Drive موجود است." : "پوشه آماده است؛ هنوز خزانه‌ای پیدا نشد.";
+      await loadDriveVault({ silent: false });
+      if (!$("vaultUnlockForm").hidden) showToast("اتصال برقرار شد؛ خزانه آمادهٔ بازشدن است.");
     } catch (error) {
-      showToast(error?.message || "اتصال به گوگل درایو ناموفق بود.");
+      showToast(error?.message || "اتصال به گوگل‌درایو ناموفق بود.");
       updateDriveButton();
-    } finally { button.disabled = false; }
+    } finally {
+      button.disabled = false;
+    }
   });
   updateDriveButton();
+  $("newNote").hidden=true;$("topNewNote").hidden=true;$("emptyNewNote").hidden=true;$("addFolder").hidden=true;$("favoriteNote").hidden=true;$("deleteNote").hidden=true;$("noteTitle").readOnly=true;$("noteContent").readOnly=true;$("noteFolder").disabled=true;
 
   bootstrap();
 })();

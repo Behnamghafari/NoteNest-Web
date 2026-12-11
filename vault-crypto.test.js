@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createDriveAccountBinding } from "./drive-account-binding.js";
 import assert from "node:assert/strict";
 import {
   derivePasswordKey, createVaultKey, createRecoveryKey,
@@ -65,4 +66,77 @@ test("Android Gson snapshots may omit nullable folder references", () => {
     notes: [{ syncId: "123e4567-e89b-42d3-a456-426614174001",
       title: "Note", content: "Body", isFavorite: false, createdAt: 1, updatedAt: 1 }]
   }));
+});
+
+
+test("Android snapshot v1 note lock metadata and font size survive Web round-trip", async () => {
+  const snapshot = {
+    schemaVersion: 1,
+    exportedAt: 1794268800000,
+    folders: [],
+    notes: [{
+      syncId: "123e4567-e89b-42d3-a456-426614174001",
+      title: "Locked note",
+      content: "متن یادداشت",
+      folderSyncId: null,
+      isFavorite: false,
+      createdAt: 10,
+      updatedAt: 20,
+      lockMetadataVersion: 1,
+      lockSalt: "AAECAwQFBgcICQoLDA0ODw",
+      lockHash: "AQIDBAUGBwgJCgsMDQ4PEA",
+      lockIterations: 600000,
+      fontSize: 19
+    }]
+  };
+  const key = createVaultKey();
+  const passwordWrappedKey = await wrapVaultKeyWithPassword(key, "shared-vault-password");
+  const recoveryWrappedKey = await wrapVaultKeyWithRecoveryKey(key, createRecoveryKey());
+  const encrypted = await encryptSnapshotDocument(
+    key, passwordWrappedKey, recoveryWrappedKey, snapshot
+  );
+  const decoded = await decryptSnapshotDocument(encrypted, key);
+  assert.deepEqual(decoded.notes[0], snapshot.notes[0]);
+});
+
+
+function memoryStorage(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, String(value)); }
+  };
+}
+
+test("staging a Google account does not bind it before vault unlock", () => {
+  const storage = memoryStorage();
+  const binding = createDriveAccountBinding(storage, "account");
+  binding.stage("candidate-account");
+  assert.equal(storage.getItem("account"), null);
+  assert.equal(binding.getBoundFingerprint(), null);
+});
+
+test("failed unlock discards the candidate and preserves any existing binding", () => {
+  const storage = memoryStorage({ account: "previous-account" });
+  const binding = createDriveAccountBinding(storage, "account");
+  binding.stage("other-account");
+  // The caller discards the candidate when unlock/replay fails.
+  binding.discard();
+  assert.equal(storage.getItem("account"), "previous-account");
+
+  const emptyStorage = memoryStorage();
+  const emptyBinding = createDriveAccountBinding(emptyStorage, "account");
+  emptyBinding.stage("failed-account");
+  emptyBinding.discard();
+  assert.equal(emptyStorage.getItem("account"), null);
+});
+
+test("successful vault unlock commits the candidate and can replace a stale binding", () => {
+  const storage = memoryStorage({ account: "stale-account" });
+  const binding = createDriveAccountBinding(storage, "account");
+  binding.stage("verified-account");
+  assert.equal(storage.getItem("account"), "stale-account");
+  assert.equal(binding.commit(), true);
+  assert.equal(storage.getItem("account"), "verified-account");
+  assert.equal(binding.commit(), false);
 });

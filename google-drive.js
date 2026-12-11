@@ -1,6 +1,5 @@
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
-const UPLOAD_API = "https://www.googleapis.com/upload/drive/v3";
 const USERINFO_API = "https://openidconnect.googleapis.com/v1/userinfo";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 let scriptPromise;
@@ -37,6 +36,17 @@ async function sha256Hex(value) {
   return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function readJsonResponse(response, stage) {
+  const contentType = response.headers.get("content-type") || "نامشخص";
+  const body = await response.text();
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error(stage + ": پاسخ سرویس JSON معتبر نبود (HTTP " +
+      response.status + "، Content-Type: " + contentType + ").");
+  }
+}
+
 async function request(url, token, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -51,11 +61,53 @@ async function request(url, token, options = {}) {
   return response;
 }
 
-export async function connectGoogleDrive(clientId, scopes) {
+const SESSION_TOKEN_KEY = "notenest.web.drive-token.v1";
+
+function restoreSessionToken() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SESSION_TOKEN_KEY) || "null");
+    if (!saved || typeof saved.accessToken !== "string" ||
+        !Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now()) {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      return false;
+    }
+    activeToken = saved.accessToken;
+    tokenExpiresAt = saved.expiresAt;
+    return true;
+  } catch {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    return false;
+  }
+}
+
+function clearSessionToken() {
+  sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  activeToken = null;
+  tokenExpiresAt = 0;
+}
+
+export async function connectGoogleDrive(clientId, scopes, {
+  prompt = "",
+  reuseSession = true,
+  allowInteractive = true
+} = {}) {
   if (!clientId || !clientId.endsWith(".apps.googleusercontent.com")) {
     throw new Error("شناسه OAuth وب معتبر نیست. Client ID را در drive-config.js تنظیم کن.");
   }
   await loadGoogleIdentity();
+  if (reuseSession && restoreSessionToken()) {
+    try {
+      const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
+      if (!user.sub) throw new Error("شناسه حساب گوگل دریافت نشد.");
+      return { accountFingerprint: await sha256Hex(user.sub), expiresAt: tokenExpiresAt, reused: true };
+    } catch (error) {
+      clearSessionToken();
+      if (!allowInteractive) throw new Error("نشست اتصال گوگل منقضی شده؛ برای اتصال دوباره دکمه را بزن.");
+    }
+  }
+  if (!allowInteractive) {
+    throw new Error("برای اتصال دوباره به گوگل، دکمهٔ اتصال را بزن.");
+  }
   return new Promise((resolve, reject) => {
     tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
@@ -65,19 +117,24 @@ export async function connectGoogleDrive(clientId, scopes) {
         activeToken = response.access_token;
         tokenExpiresAt = Date.now() + Math.max(0, Number(response.expires_in || 0) - 60) * 1000;
         try {
-          const user = await request(USERINFO_API, activeToken).then(r => r.json());
+          sessionStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify({
+            accessToken: activeToken,
+            expiresAt: tokenExpiresAt
+          }));
+        } catch {}
+        try {
+          const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
           if (!user.sub) throw new Error("شناسه پایدار حساب گوگل دریافت نشد.");
           const accountFingerprint = await sha256Hex(user.sub);
           resolve({ accountFingerprint, expiresAt: tokenExpiresAt });
         } catch (error) {
-          activeToken = null;
-          tokenExpiresAt = 0;
+          clearSessionToken();
           reject(error);
         }
       },
       error_callback: error => reject(new Error(error.message || "ورود گوگل لغو شد."))
     });
-    tokenClient.requestAccessToken({ prompt: "consent" });
+    tokenClient.requestAccessToken({ prompt });
   });
 }
 
@@ -90,35 +147,16 @@ export function disconnectGoogleDrive() {
   if (activeToken && window.google?.accounts?.oauth2) {
     window.google.accounts.oauth2.revoke(activeToken, () => {});
   }
-  activeToken = null;
-  tokenExpiresAt = 0;
+  clearSessionToken();
   tokenClient = null;
 }
 
-export async function ensureNoteNestFolder() {
+export async function findNoteNestFolder() {
   const token = getAccessToken();
   const q = encodeURIComponent("name = 'NoteNest' and mimeType = '" + FOLDER_MIME + "' and 'root' in parents and trashed = false");
-  const found = await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=files(id,name,mimeType)&pageSize=100`, token).then(r => r.json());
+  const found = await readJsonResponse(await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=files(id,name,mimeType)&pageSize=100`, token), "فهرست پوشه‌های Google Drive");
   if (found.files?.length) return found.files[0];
-  return request(`${DRIVE_API}/files?fields=id,name,mimeType`, token, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "NoteNest", mimeType: FOLDER_MIME, parents: ["root"] })
-  }).then(r => r.json());
-}
-
-export async function ensureNoteNestFilesFolder(parentFolderId) {
-  if (!parentFolderId) throw new TypeError("شناسه پوشهٔ اصلی معتبر نیست.");
-  const token = getAccessToken();
-  const escapedParentId = parentFolderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-  const q = encodeURIComponent("name = 'files' and mimeType = '" + FOLDER_MIME + "' and '" + escapedParentId + "' in parents and trashed = false");
-  const found = await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=files(id,name,mimeType,parents)&pageSize=100`, token).then(r => r.json());
-  if (found.files?.length) return found.files[0];
-  return request(`${DRIVE_API}/files?fields=id,name,mimeType,parents`, token, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "files", mimeType: FOLDER_MIME, parents: [parentFolderId] })
-  }).then(r => r.json());
+  return null;
 }
 
 export async function listNoteNestFiles(folderId) {
@@ -128,7 +166,7 @@ export async function listNoteNestFiles(folderId) {
   let pageToken = "";
   do {
     const suffix = pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : "";
-    const page = await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=nextPageToken,files(id,name,mimeType,modifiedTime,size)&pageSize=1000${suffix}`, token).then(r => r.json());
+    const page = await readJsonResponse(await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=nextPageToken,files(id,name,mimeType,modifiedTime,size)&pageSize=1000${suffix}`, token), "فهرست فایل‌های پوشه NoteNest");
     files.push(...(page.files || []));
     pageToken = page.nextPageToken || "";
   } while (pageToken);
@@ -140,15 +178,5 @@ export async function downloadEncryptedFile(fileId) {
   return request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, token).then(r => r.arrayBuffer());
 }
 
-export async function uploadEncryptedFile(folderId, fileName, bytes) {
-  if (!(bytes instanceof Uint8Array) || !bytes.byteLength) throw new TypeError("فایل رمزنگاری‌شده خالی است.");
-  const token = getAccessToken();
-  const boundary = "notenest-" + crypto.randomUUID();
-  const metadata = { name: fileName, mimeType: "application/json", parents: [folderId] };
-  const prefix = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n`;
-  const suffix = `\r\n--${boundary}--`;
-  const body = new Blob([prefix, bytes, suffix], { type: `multipart/related; boundary=${boundary}` });
-  return request(`${UPLOAD_API}/files?uploadType=multipart&fields=id,name,modifiedTime,parents`, token, {
-    method: "POST", headers: { "Content-Type": `multipart/related; boundary=${boundary}` }, body
-  }).then(r => r.json());
-}
+
+export function getReadOnlyAccessToken() { return getAccessToken(); }
