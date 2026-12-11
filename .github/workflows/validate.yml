@@ -22,7 +22,8 @@ jobs:
           node --check vault-crypto.js
           node --check vault-snapshot-mapper.js
           node --check vault-sync-store.js
+          node --check vault-sync-replay.js
           node --check drive-config.js
           node --check google-drive.js
       - name: Crypto tests
-        run: node --test vault-crypto.test.js vault-snapshot-mapper.test.js vault-sync-store.test.js
+        run: node --test vault-crypto.test.js vault-snapshot-mapper.test.js vault-sync-store.test.js vault-sync-replay.test.js
