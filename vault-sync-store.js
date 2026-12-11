@@ -106,8 +106,9 @@ export async function openSyncStore({
 
     async getCursor(deviceId) {
       const tx = transaction([STORES.cursors]);
+      const done = transactionDone(tx);
       const row = await requestResult(tx.objectStore(STORES.cursors).get(deviceId));
-      await transactionDone(tx);
+      await done;
       return row || { deviceId, nextSequence: 1 };
     },
 
@@ -121,6 +122,11 @@ export async function openSyncStore({
       const applied = tx.objectStore(STORES.applied);
       const prior = await requestResult(applied.get(batchId));
       if (prior) {
+        if (prior.deviceId !== deviceId || prior.firstSequence !== firstSequence || prior.lastSequence !== lastSequence) {
+          tx.abort();
+          try { await done; } catch {}
+          throw new Error("Batch ID collision: stored batch metadata does not match.");
+        }
         await done;
         return { status: "duplicate", nextSequence: prior.lastSequence + 1 };
       }
@@ -139,8 +145,9 @@ export async function openSyncStore({
 
     async getRevision(entityKey) {
       const tx = transaction([STORES.revisions]);
+      const done = transactionDone(tx);
       const row = await requestResult(tx.objectStore(STORES.revisions).get(entityKey));
-      await transactionDone(tx);
+      await done;
       return row?.revision ?? null;
     },
 
@@ -176,8 +183,9 @@ export async function openSyncStore({
 
     async listOutboxBatches() {
       const tx = transaction([STORES.outbox]);
+      const done = transactionDone(tx);
       const rows = await requestResult(tx.objectStore(STORES.outbox).getAll());
-      await transactionDone(tx);
+      await done;
       return rows.sort((a, b) => a.firstSequence - b.firstSequence);
     },
 
