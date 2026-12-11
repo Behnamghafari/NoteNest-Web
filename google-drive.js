@@ -36,6 +36,17 @@ async function sha256Hex(value) {
   return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function readJsonResponse(response, stage) {
+  const contentType = response.headers.get("content-type") || "نامشخص";
+  const body = await response.text();
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error(stage + ": پاسخ سرویس JSON معتبر نبود (HTTP " +
+      response.status + "، Content-Type: " + contentType + ").");
+  }
+}
+
 async function request(url, token, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -86,7 +97,7 @@ export async function connectGoogleDrive(clientId, scopes, {
   await loadGoogleIdentity();
   if (reuseSession && restoreSessionToken()) {
     try {
-      const user = await request(USERINFO_API, activeToken).then(r => r.json());
+      const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
       if (!user.sub) throw new Error("شناسه حساب گوگل دریافت نشد.");
       return { accountFingerprint: await sha256Hex(user.sub), expiresAt: tokenExpiresAt, reused: true };
     } catch (error) {
@@ -112,7 +123,7 @@ export async function connectGoogleDrive(clientId, scopes, {
           }));
         } catch {}
         try {
-          const user = await request(USERINFO_API, activeToken).then(r => r.json());
+          const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
           if (!user.sub) throw new Error("شناسه پایدار حساب گوگل دریافت نشد.");
           const accountFingerprint = await sha256Hex(user.sub);
           resolve({ accountFingerprint, expiresAt: tokenExpiresAt });
@@ -143,7 +154,7 @@ export function disconnectGoogleDrive() {
 export async function findNoteNestFolder() {
   const token = getAccessToken();
   const q = encodeURIComponent("name = 'NoteNest' and mimeType = '" + FOLDER_MIME + "' and 'root' in parents and trashed = false");
-  const found = await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=files(id,name,mimeType)&pageSize=100`, token).then(r => r.json());
+  const found = await readJsonResponse(await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=files(id,name,mimeType)&pageSize=100`, token), "فهرست پوشه‌های Google Drive");
   if (found.files?.length) return found.files[0];
   return null;
 }
@@ -155,7 +166,7 @@ export async function listNoteNestFiles(folderId) {
   let pageToken = "";
   do {
     const suffix = pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : "";
-    const page = await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=nextPageToken,files(id,name,mimeType,modifiedTime,size)&pageSize=1000${suffix}`, token).then(r => r.json());
+    const page = await readJsonResponse(await request(`${DRIVE_API}/files?q=${q}&spaces=drive&fields=nextPageToken,files(id,name,mimeType,modifiedTime,size)&pageSize=1000${suffix}`, token), "فهرست فایل‌های پوشه NoteNest");
     files.push(...(page.files || []));
     pageToken = page.nextPageToken || "";
   } while (pageToken);
