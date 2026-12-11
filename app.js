@@ -422,10 +422,26 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     if (!rootFolder) throw new Error("پوشهٔ NoteNest در ریشهٔ گوگل‌درایو پیدا نشد. اتصال انجام نشد و می‌توانی بعداً دوباره تلاش کنی.");
     driveFolderId = rootFolder.id;
     driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
-    const vaultFile = driveFiles.find(file => file.name === "vault-v1.json");
-    if (!vaultFile) throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد. هنوز خزانه‌ای برای نمایش پیدا نشده است.");
+    const namedVaultFiles = driveFiles.filter(file => file.name === "vault-v1.json");
+    const vaultFile = namedVaultFiles.find(file => file.mimeType === "application/json");
+    if (!vaultFile) {
+      if (namedVaultFiles.length) {
+        const types = [...new Set(namedVaultFiles.map(file => file.mimeType || "نوع نامشخص"))].join("، ");
+        throw new Error("فایل vault-v1.json پیدا شد، اما نوع آن application/json نیست (" + types + "). برای جلوگیری از خواندن فایل اشتباه، اتصال متوقف شد.");
+      }
+      throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد. هنوز خزانه‌ای برای نمایش پیدا نشده است.");
+    }
     const vaultBytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
-    const downloadedEnvelope = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(vaultBytes));
+    const vaultText = new TextDecoder("utf-8", { fatal: true }).decode(vaultBytes);
+    if (!vaultText.trimStart().startsWith("{")) {
+      throw new Error("محتوای فایل vault-v1.json دادهٔ JSON معتبر نیست؛ به‌جای سند رمزگذاری‌شده، پاسخ دیگری دریافت شد. هیچ تغییری در Google Drive انجام نشده است.");
+    }
+    let downloadedEnvelope;
+    try {
+      downloadedEnvelope = JSON.parse(vaultText);
+    } catch {
+      throw new Error("ساختار فایل vault-v1.json خراب یا ناقص است؛ فایل بدون تغییر باقی ماند.");
+    }
     VaultCrypto.validateEnvelope(downloadedEnvelope);
     pendingSetup = downloadedEnvelope;
     if (!existingBinding) localStorage.setItem(DRIVE_ACCOUNT_KEY, account.accountFingerprint);
