@@ -96,3 +96,15 @@ test("replay persists newer revisions and tombstones, ignores stale revisions", 
   assert.deepEqual(seen, ["newer2"]);
   assert.equal(result.ignoredChanges, 1);
 });
+
+test("failed encrypted snapshot persistence does not advance the remote cursor", async () => {
+  const store = fakeStore();
+  const first = batch("device-a", 1, [rev("change-1", 10)]);
+  await assert.rejects(() => replayRemoteBatches({
+    batches: [first],
+    store,
+    applyChange: async () => {},
+    persistState: async () => { throw new Error("storage quota"); }
+  }), /storage quota/);
+  assert.deepEqual(await store.getCursor("device-a"), { deviceId: "device-a", nextSequence: 1 });
+});
