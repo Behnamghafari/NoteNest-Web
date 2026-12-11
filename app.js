@@ -404,69 +404,81 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     button.textContent = bound ? "☁ اتصال دوباره به گوگل درایو" : "☁ اتصال به گوگل درایو";
   }
   async function loadDriveVault({ silent = false } = {}) {
-    if (!GOOGLE_CLIENT_ID) throw new Error("شناسه OAuth وب در drive-config.js تنظیم نشده است.");
-    const account = await GoogleDrive.connectGoogleDrive(
-      GOOGLE_CLIENT_ID,
-      GOOGLE_DRIVE_SCOPES,
-      { prompt: "", reuseSession: true, allowInteractive: !silent }
-    );
-    const existingBinding = localStorage.getItem(DRIVE_ACCOUNT_KEY);
-    if (existingBinding && existingBinding !== account.accountFingerprint) {
-      GoogleDrive.disconnectGoogleDrive();
-      throw new Error("این خزانه به حساب گوگل دیگری متصل است؛ اتصال برای محافظت از داده‌ها متوقف شد.");
-    }
-    // Do not permanently bind this browser to an account until the expected
-    // NoteNest vault has actually been found, downloaded, and validated.
-    // A successful OAuth consent alone is not a successful Drive connection.
-    const rootFolder = await GoogleDrive.findNoteNestFolder();
-    if (!rootFolder) throw new Error("پوشهٔ NoteNest در ریشهٔ گوگل‌درایو پیدا نشد. اتصال انجام نشد و می‌توانی بعداً دوباره تلاش کنی.");
-    driveFolderId = rootFolder.id;
-    driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
-    const namedVaultFiles = driveFiles.filter(file => file.name === "vault-v1.json");
-    const vaultFile = namedVaultFiles.find(file => file.mimeType === "application/json");
-    if (!vaultFile) {
-      if (namedVaultFiles.length) {
-        const types = [...new Set(namedVaultFiles.map(file => file.mimeType || "نوع نامشخص"))].join("، ");
-        throw new Error("فایل vault-v1.json پیدا شد، اما نوع آن application/json نیست (" + types + "). برای جلوگیری از خواندن فایل اشتباه، اتصال متوقف شد.");
+    let stage = "آماده‌سازی اتصال";
+    try {
+      if (!GOOGLE_CLIENT_ID) throw new Error("شناسه OAuth وب در drive-config.js تنظیم نشده است.");
+      stage = "دریافت و اعتبارسنجی حساب گوگل";
+      const account = await GoogleDrive.connectGoogleDrive(
+        GOOGLE_CLIENT_ID,
+        GOOGLE_DRIVE_SCOPES,
+        { prompt: "", reuseSession: true, allowInteractive: !silent }
+      );
+      const existingBinding = localStorage.getItem(DRIVE_ACCOUNT_KEY);
+      if (existingBinding && existingBinding !== account.accountFingerprint) {
+        GoogleDrive.disconnectGoogleDrive();
+        throw new Error("این خزانه به حساب گوگل دیگری متصل است؛ اتصال برای محافظت از داده‌ها متوقف شد.");
       }
-      throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد. هنوز خزانه‌ای برای نمایش پیدا نشده است.");
-    }
-    const vaultBytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
-    const vaultText = new TextDecoder("utf-8", { fatal: true }).decode(vaultBytes);
-    if (!vaultText.trimStart().startsWith("{")) {
-      throw new Error("محتوای فایل vault-v1.json دادهٔ JSON معتبر نیست؛ به‌جای سند رمزگذاری‌شده، پاسخ دیگری دریافت شد. هیچ تغییری در Google Drive انجام نشده است.");
-    }
-    let downloadedEnvelope;
-    try {
-      downloadedEnvelope = JSON.parse(vaultText);
-    } catch {
-      throw new Error("ساختار فایل vault-v1.json خراب یا ناقص است؛ فایل بدون تغییر باقی ماند.");
-    }
-    VaultCrypto.validateEnvelope(downloadedEnvelope);
-    pendingSetup = downloadedEnvelope;
-    if (!existingBinding) localStorage.setItem(DRIVE_ACCOUNT_KEY, account.accountFingerprint);
-    $("driveConnect").hidden = true;
-    $("vaultGateTitle").textContent = "باز کردن یادداشت‌های Drive";
-    $("vaultGateDescription").textContent = driveFiles.filter(f => f.name.startsWith("notenest-sync-v1-")).length +
-      " بستهٔ همگام‌سازی پیدا شد.";
-    let sessionKey = null;
-    try {
-      sessionKey = await SessionVault.restoreSessionVaultKey();
-    } catch {
-      await SessionVault.clearSessionVaultKey();
-    }
-    if (sessionKey) {
+      stage = "پیدا کردن پوشه NoteNest در Google Drive";
+      const rootFolder = await GoogleDrive.findNoteNestFolder();
+      if (!rootFolder) throw new Error("پوشهٔ NoteNest در ریشهٔ گوگل‌درایو پیدا نشد. اتصال انجام نشد و می‌توانی بعداً دوباره تلاش کنی.");
+      driveFolderId = rootFolder.id;
+      stage = "خواندن فهرست فایل‌های پوشه NoteNest";
+      driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
+      const namedVaultFiles = driveFiles.filter(file => file.name === "vault-v1.json");
+      const vaultFile = namedVaultFiles.find(file => file.mimeType === "application/json");
+      if (!vaultFile) {
+        if (namedVaultFiles.length) {
+          const types = [...new Set(namedVaultFiles.map(file => file.mimeType || "نوع نامشخص"))].join("، ");
+          throw new Error("فایل vault-v1.json پیدا شد، اما نوع آن application/json نیست (" + types + "). برای جلوگیری از خواندن فایل اشتباه، اتصال متوقف شد.");
+        }
+        throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد. هنوز خزانه‌ای برای نمایش پیدا نشده است.");
+      }
+      stage = "دانلود فایل رمزگذاری‌شده خزانه";
+      const vaultBytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
+      stage = "بررسی ساختار فایل خزانه";
+      const vaultText = new TextDecoder("utf-8", { fatal: true }).decode(vaultBytes);
+      if (!vaultText.trimStart().startsWith("{")) {
+        throw new Error("محتوای فایل vault-v1.json دادهٔ JSON معتبر نیست؛ به‌جای سند رمزگذاری‌شده، پاسخ دیگری دریافت شد. هیچ تغییری در Google Drive انجام نشده است.");
+      }
+      let downloadedEnvelope;
       try {
-        await openVaultWithKey(sessionKey);
-        showToast("نشست قبلی بازیابی شد؛ نیازی به ورود دوباره نیست.");
-        return;
+        downloadedEnvelope = JSON.parse(vaultText);
+      } catch {
+        throw new Error("ساختار فایل vault-v1.json خراب یا ناقص است؛ فایل بدون تغییر باقی ماند.");
+      }
+      VaultCrypto.validateEnvelope(downloadedEnvelope);
+      pendingSetup = downloadedEnvelope;
+      if (!existingBinding) localStorage.setItem(DRIVE_ACCOUNT_KEY, account.accountFingerprint);
+      $("driveConnect").hidden = true;
+      $("vaultGateTitle").textContent = "باز کردن یادداشت‌های Drive";
+      $("vaultGateDescription").textContent = driveFiles.filter(f => f.name.startsWith("notenest-sync-v1-")).length +
+        " بستهٔ همگام‌سازی پیدا شد.";
+      let sessionKey = null;
+      stage = "بازیابی نشست رمزگشایی قبلی";
+      try {
+        sessionKey = await SessionVault.restoreSessionVaultKey();
       } catch {
         await SessionVault.clearSessionVaultKey();
-        showUnlock();
-        gateError("بازیابی نشست قبلی ناموفق بود؛ دوباره رمز خزانه را وارد کن.");
       }
-    } else {
-      showUnlock();
+      if (sessionKey) {
+        try {
+          stage = "باز کردن خزانه و بازیابی بسته‌های همگام‌سازی";
+          await openVaultWithKey(sessionKey);
+          showToast("نشست قبلی بازیابی شد؛ نیازی به ورود دوباره نیست.");
+          return;
+        } catch {
+          await SessionVault.clearSessionVaultKey();
+          showUnlock();
+          gateError("بازیابی نشست قبلی ناموفق بود؛ دوباره رمز خزانه را وارد کن.");
+        }
+      } else {
+        showUnlock();
+      }
+    } catch (error) {
+      const detail = error?.message || "خطای نامشخص";
+      const diagnostic = "اتصال در مرحلهٔ «" + stage + "» متوقف شد.\n" + detail;
+      gateError(diagnostic);
+      throw new Error(diagnostic);
     }
   }
   $("driveConnect").addEventListener("click", async () => {
