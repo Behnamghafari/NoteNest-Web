@@ -1,4 +1,5 @@
 import * as VaultCrypto from "./vault-crypto.js";
+import { createDriveAccountBinding } from "./drive-account-binding.js";
 import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
 import * as GoogleDrive from "./google-drive.js";
 import * as SyncBatch from "./vault-sync-batch.js";
@@ -89,6 +90,9 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       passwordWrappedKey = e.passwordWrappedKey;
       recoveryWrappedKey = e.recoveryWrappedKey;
       await applyRemoteBatches(key);
+      // Commit the candidate Google account only after cryptographic unlock and
+      // remote replay have both succeeded. Failed attempts never pin an account.
+      driveAccountBinding.commit();
       try {
         await SessionVault.storeSessionVaultKey(key);
       } catch {
@@ -298,6 +302,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   });
 
   const DRIVE_ACCOUNT_KEY = "notenest.web.drive-account.v1";
+  const driveAccountBinding = createDriveAccountBinding(localStorage, DRIVE_ACCOUNT_KEY);
   let driveFolderId = null;
   async function applyRemoteBatches(key) {
     const batchFiles = driveFiles
@@ -400,7 +405,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   }
   function updateDriveButton() {
     const button = $("driveConnect");
-    const bound = localStorage.getItem(DRIVE_ACCOUNT_KEY);
+    const bound = driveAccountBinding.getBoundFingerprint();
     button.textContent = bound ? "☁ اتصال دوباره به گوگل درایو" : "☁ اتصال به گوگل درایو";
   }
   async function loadDriveVault({ silent = false } = {}) {
@@ -413,11 +418,9 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
         GOOGLE_DRIVE_SCOPES,
         { prompt: "", reuseSession: true, allowInteractive: !silent }
       );
-      const existingBinding = localStorage.getItem(DRIVE_ACCOUNT_KEY);
-      if (existingBinding && existingBinding !== account.accountFingerprint) {
-        GoogleDrive.disconnectGoogleDrive();
-        throw new Error("این خزانه به حساب گوگل دیگری متصل است؛ اتصال برای محافظت از داده‌ها متوقف شد.");
-      }
+      // This is only a candidate until the user successfully unlocks the vault.
+      // A stale or previously failed binding must not block account recovery.
+      driveAccountBinding.stage(account.accountFingerprint);
       stage = "پیدا کردن پوشه NoteNest در Google Drive";
       const rootFolder = await GoogleDrive.findNoteNestFolder();
       if (!rootFolder) throw new Error("پوشهٔ NoteNest در ریشهٔ گوگل‌درایو پیدا نشد. اتصال انجام نشد و می‌توانی بعداً دوباره تلاش کنی.");
@@ -448,7 +451,6 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       }
       VaultCrypto.validateEnvelope(downloadedEnvelope);
       pendingSetup = downloadedEnvelope;
-      if (!existingBinding) localStorage.setItem(DRIVE_ACCOUNT_KEY, account.accountFingerprint);
       $("driveConnect").hidden = true;
       $("vaultGateTitle").textContent = "باز کردن یادداشت‌های Drive";
       $("vaultGateDescription").textContent = driveFiles.filter(f => f.name.startsWith("notenest-sync-v1-")).length +
