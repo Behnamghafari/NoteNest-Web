@@ -4,6 +4,8 @@ import * as GoogleDrive from "./google-drive.js";
 import * as SyncBatch from "./vault-sync-batch.js";
 import * as SessionVault from "./session-vault.js";
 import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
+import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
+import { replayRemoteBatches } from "./vault-sync-replay.js";
 
 (() => {
   "use strict";
@@ -83,10 +85,10 @@ import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-s
     try {
       const snapshot = await VaultCrypto.decryptSnapshotDocument(new TextEncoder().encode(JSON.stringify(e)), key);
       applySnapshot(snapshot);
-      await applyRemoteBatches(key);
       vaultKey = key;
       passwordWrappedKey = e.passwordWrappedKey;
       recoveryWrappedKey = e.recoveryWrappedKey;
+      await applyRemoteBatches(key);
       try {
         await SessionVault.storeSessionVaultKey(key);
       } catch {
@@ -97,6 +99,9 @@ import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-s
       revealApp();
     } catch (error) {
       key.fill(0);
+      if (vaultKey === key) vaultKey = null;
+      passwordWrappedKey = null;
+      recoveryWrappedKey = null;
       throw error;
     }
   }
@@ -304,7 +309,7 @@ import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-s
       })
       .sort((a,b) => a.deviceId.localeCompare(b.deviceId) || a.first-b.first);
 
-    const batchesByDevice = new Map();
+    const batches = [];
     for (const entry of batchFiles) {
       const bytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(entry.file.id));
       const batch = await SyncBatch.decodeSyncBatch(bytes, key);
@@ -312,41 +317,29 @@ import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-s
           batch.firstSequence !== entry.first || batch.lastSequence !== entry.last) {
         throw new Error("مشخصات بسته با نام فایل همخوانی ندارد.");
       }
-      if (!batchesByDevice.has(batch.deviceId)) batchesByDevice.set(batch.deviceId, []);
-      batchesByDevice.get(batch.deviceId).push(batch);
+      batches.push(batch);
     }
 
-    // Keep per-entity revisions, including tombstones, so an older batch cannot
-    // resurrect a deleted note or overwrite a newer edit from another device.
-    const revisions = new Map();
-    const entityKey = (type, syncId) => type + ":" + syncId;
-    const compareRevision = (a,b) =>
-      a.updatedAt !== b.updatedAt ? (a.updatedAt < b.updatedAt ? -1 : 1) :
-      a.deviceId !== b.deviceId ? (a.deviceId < b.deviceId ? -1 : 1) :
-      a.changeId === b.changeId ? 0 : (a.changeId < b.changeId ? -1 : 1);
+    const baselineRevisions = new Map();
+    for (const note of state.notes) {
+      baselineRevisions.set(makeEntityRevisionKey("note", note.id), {
+        updatedAt: note.updatedAt, deviceId: "", changeId: ""
+      });
+    }
+    for (const folder of state.folders) {
+      baselineRevisions.set(makeEntityRevisionKey("folder", folder.id), {
+        updatedAt: folder.updatedAt, deviceId: "", changeId: ""
+      });
+    }
 
-    // Snapshot v1 has no revision ledger. Treat its records as baseline revisions.
-    for (const note of state.notes) revisions.set(entityKey("note", note.id), {
-      updatedAt: note.updatedAt, deviceId: "", changeId: ""
-    });
-    for (const folder of state.folders) revisions.set(entityKey("folder", folder.id), {
-      updatedAt: folder.updatedAt, deviceId: "", changeId: ""
-    });
-
-    for (const [deviceId, list] of [...batchesByDevice.entries()].sort(([a],[b])=>a.localeCompare(b))) {
-      list.sort((a,b)=>a.firstSequence-b.firstSequence);
-      let expected = 1;
-      for (const batch of list) {
-        if (batch.firstSequence !== expected) {
-          throw new Error("در زنجیرهٔ همگام‌سازی دستگاه " + deviceId + " فاصله یا هم‌پوشانی شماره‌ها وجود دارد.");
-        }
-        expected = batch.lastSequence + 1;
-        for (const change of batch.changes) {
-          const key = entityKey(change.entityType, change.entitySyncId);
-          const incoming = change.revision;
-          const current = revisions.get(key);
-          if (current && compareRevision(incoming, current) <= 0) continue;
-
+    const store = await openSyncStore();
+    try {
+      await store.getOrCreateDeviceId();
+      const runReplay = () => replayRemoteBatches({
+        batches,
+        store,
+        baselineRevisions,
+        applyChange: async change => {
           if (change.operation === "delete") {
             if (change.entityType === "note") {
               state.notes = state.notes.filter(note => note.id !== change.entitySyncId);
@@ -355,24 +348,38 @@ import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-s
               state.notes.forEach(note => { if (note.folderId === change.entitySyncId) note.folderId = null; });
               state.folders.forEach(folder => { if (folder.parentSyncId === change.entitySyncId) folder.parentSyncId = null; });
             }
-            revisions.set(key, incoming);
-            continue;
+            return;
           }
 
-          const p = change.payload;
+          const payload = change.payload;
           if (change.entityType === "note") {
-            const index = state.notes.findIndex(note => note.id === p.syncId);
-            const item = noteFromSyncPayload(p);
+            const index = state.notes.findIndex(note => note.id === payload.syncId);
+            const item = noteFromSyncPayload(payload);
             if (index < 0) state.notes.push(item); else state.notes[index] = item;
           } else {
-            const index = state.folders.findIndex(folder => folder.id === p.syncId);
-            const item = { id:p.syncId, name:p.name, parentSyncId:p.parentSyncId ?? null,
-              createdAt:p.createdAt, updatedAt:p.updatedAt };
+            const index = state.folders.findIndex(folder => folder.id === payload.syncId);
+            const item = {
+              id: payload.syncId, name: payload.name, parentSyncId: payload.parentSyncId ?? null,
+              createdAt: payload.createdAt, updatedAt: payload.updatedAt
+            };
             if (index < 0) state.folders.push(item); else state.folders[index] = item;
           }
-          revisions.set(key, incoming);
-        }
+        },
+        persistState: async () => { await writeEncryptedVault(); }
+      });
+
+      // The Web Locks API prevents two tabs from persisting competing snapshots
+      // while advancing the same durable remote cursors.
+      if (!navigator.locks?.request) {
+        throw new Error("برای همگام‌سازی امن، مرورگر باید از قفل چندتبّه پشتیبانی کند؛ تب‌های دیگر را ببند و دوباره تلاش کن.");
       }
+      const summary = await navigator.locks.request("notenest-vault-sync-replay", { mode: "exclusive" }, runReplay);
+      if (summary.appliedBatches || summary.skippedBatches) {
+        showToast(fa.format(summary.appliedBatches) + " بستهٔ جدید اعمال شد.");
+      }
+      return summary;
+    } finally {
+      store.close();
     }
   }
   function updateDriveButton() {
