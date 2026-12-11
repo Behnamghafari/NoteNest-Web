@@ -40,7 +40,7 @@ export function validateSequenceRange(firstSequence, lastSequence) {
 
 export function makeEntityRevisionKey(entityType, syncId) {
   if (entityType !== "note" && entityType !== "folder") throw new TypeError("Unsupported entity type.");
-  if (typeof syncId !== "string" || !/^[0-9a-f-]{36}$/i.test(syncId)) {
+  if (typeof syncId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(syncId)) {
     throw new TypeError("Invalid entity sync ID.");
   }
   return entityType + ":" + syncId.toLowerCase();
@@ -172,10 +172,19 @@ export async function openSyncStore({
       const done = transactionDone(tx);
       const store = tx.objectStore(STORES.outbox);
       const existing = await requestResult(store.get(firstSequence));
-      if (existing && existing.batchId !== batchId) {
-        tx.abort();
-        try { await done; } catch {}
-        throw new Error("An outbox sequence range is already occupied.");
+      if (existing) {
+        const oldBytes = existing.encryptedDocument;
+        const sameBytes = oldBytes instanceof Uint8Array && oldBytes.byteLength === encryptedDocument.byteLength &&
+          oldBytes.every((value, index) => value === encryptedDocument[index]);
+        const identical = existing.batchId === batchId && existing.deviceId === deviceId &&
+          existing.lastSequence === lastSequence && sameBytes;
+        if (!identical) {
+          tx.abort();
+          try { await done; } catch {}
+          throw new Error("Outbox sequence range is immutable and already occupied.");
+        }
+        await done;
+        return;
       }
       store.put({ firstSequence, lastSequence, batchId, deviceId, encryptedDocument, createdAt });
       await done;
