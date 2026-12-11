@@ -415,16 +415,20 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       GoogleDrive.disconnectGoogleDrive();
       throw new Error("این خزانه به حساب گوگل دیگری متصل است؛ اتصال برای محافظت از داده‌ها متوقف شد.");
     }
-    if (!existingBinding) localStorage.setItem(DRIVE_ACCOUNT_KEY, account.accountFingerprint);
+    // Do not permanently bind this browser to an account until the expected
+    // NoteNest vault has actually been found, downloaded, and validated.
+    // A successful OAuth consent alone is not a successful Drive connection.
     const rootFolder = await GoogleDrive.findNoteNestFolder();
-    if (!rootFolder) throw new Error("پوشهٔ NoteNest در ریشهٔ گوگل‌درایو پیدا نشد.");
+    if (!rootFolder) throw new Error("پوشهٔ NoteNest در ریشهٔ گوگل‌درایو پیدا نشد. اتصال انجام نشد و می‌توانی بعداً دوباره تلاش کنی.");
     driveFolderId = rootFolder.id;
     driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
     const vaultFile = driveFiles.find(file => file.name === "vault-v1.json");
-    if (!vaultFile) throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد.");
+    if (!vaultFile) throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد. هنوز خزانه‌ای برای نمایش پیدا نشده است.");
     const vaultBytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
-    pendingSetup = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(vaultBytes));
-    VaultCrypto.validateEnvelope(pendingSetup);
+    const downloadedEnvelope = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(vaultBytes));
+    VaultCrypto.validateEnvelope(downloadedEnvelope);
+    pendingSetup = downloadedEnvelope;
+    if (!existingBinding) localStorage.setItem(DRIVE_ACCOUNT_KEY, account.accountFingerprint);
     $("driveConnect").hidden = true;
     $("vaultGateTitle").textContent = "باز کردن یادداشت‌های Drive";
     $("vaultGateDescription").textContent = driveFiles.filter(f => f.name.startsWith("notenest-sync-v1-")).length +
