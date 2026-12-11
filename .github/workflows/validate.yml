@@ -20,7 +20,8 @@ jobs:
           node --check app.js
           node --check sw.js
           node --check vault-crypto.js
+          node --check vault-snapshot-mapper.js
           node --check drive-config.js
           node --check google-drive.js
       - name: Crypto tests
-        run: node --test vault-crypto.test.js
+        run: node --test vault-crypto.test.js vault-snapshot-mapper.test.js
