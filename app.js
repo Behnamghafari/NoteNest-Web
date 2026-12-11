@@ -3,6 +3,7 @@ import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
 import * as GoogleDrive from "./google-drive.js";
 import * as SyncBatch from "./vault-sync-batch.js";
 import * as SessionVault from "./session-vault.js";
+import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
 
 (() => {
   "use strict";
@@ -23,11 +24,11 @@ import * as SessionVault from "./session-vault.js";
   function toSnapshot() {
     return { schemaVersion: 1, exportedAt: Date.now(),
       folders: state.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt })),
-      notes: state.notes.map(n => ({ syncId:n.id, title:n.title, content:n.content, folderSyncId:n.folderId ?? null, isFavorite:n.favorite===true, createdAt:n.createdAt, updatedAt:n.updatedAt })) };
+      notes: state.notes.map(noteToSnapshot) };
   }
   function applySnapshot(s) {
     state.folders=s.folders.map(f=>({id:f.syncId,name:f.name,parentSyncId:f.parentSyncId??null,createdAt:f.createdAt,updatedAt:f.updatedAt}));
-    state.notes=s.notes.map(n=>({id:n.syncId,title:n.title,content:n.content,folderId:n.folderSyncId??null,favorite:n.isFavorite,createdAt:n.createdAt,updatedAt:n.updatedAt}));
+    state.notes=s.notes.map(noteFromSnapshot);
   }
   function importLegacyData() {
     try {
@@ -361,9 +362,7 @@ import * as SessionVault from "./session-vault.js";
           const p = change.payload;
           if (change.entityType === "note") {
             const index = state.notes.findIndex(note => note.id === p.syncId);
-            const item = { id:p.syncId, title:p.title, content:p.content,
-              folderId:p.folderSyncId ?? null, favorite:p.isFavorite === true,
-              createdAt:p.createdAt, updatedAt:p.updatedAt };
+            const item = noteFromSyncPayload(p);
             if (index < 0) state.notes.push(item); else state.notes[index] = item;
           } else {
             const index = state.folders.findIndex(folder => folder.id === p.syncId);
