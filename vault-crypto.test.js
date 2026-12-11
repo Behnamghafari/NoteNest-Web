@@ -66,3 +66,34 @@ test("Android Gson snapshots may omit nullable folder references", () => {
       title: "Note", content: "Body", isFavorite: false, createdAt: 1, updatedAt: 1 }]
   }));
 });
+
+
+test("Android snapshot v1 note lock metadata and font size survive Web round-trip", async () => {
+  const snapshot = {
+    schemaVersion: 1,
+    exportedAt: 1794268800000,
+    folders: [],
+    notes: [{
+      syncId: "123e4567-e89b-42d3-a456-426614174001",
+      title: "Locked note",
+      content: "متن یادداشت",
+      folderSyncId: null,
+      isFavorite: false,
+      createdAt: 10,
+      updatedAt: 20,
+      lockMetadataVersion: 1,
+      lockSalt: "AAECAwQFBgcICQoLDA0ODw",
+      lockHash: "AQIDBAUGBwgJCgsMDQ4PEA",
+      lockIterations: 600000,
+      fontSize: 19
+    }]
+  };
+  const key = createVaultKey();
+  const passwordWrappedKey = await wrapVaultKeyWithPassword(key, "shared-vault-password");
+  const recoveryWrappedKey = await wrapVaultKeyWithRecoveryKey(key, createRecoveryKey());
+  const encrypted = await encryptSnapshotDocument(
+    key, passwordWrappedKey, recoveryWrappedKey, snapshot
+  );
+  const decoded = await decryptSnapshotDocument(encrypted, key);
+  assert.deepEqual(decoded.notes[0], snapshot.notes[0]);
+});
