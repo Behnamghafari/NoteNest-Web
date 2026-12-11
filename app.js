@@ -325,7 +325,20 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     const store = await openSyncStore();
     try {
       await store.getOrCreateDeviceId();
-      const runReplay = () => {
+      const runReplay = async () => {
+        // Rehydrate the most recently persisted browser snapshot only when its
+        // wrapped-key identity matches the Drive vault currently being opened.
+        const localCopy = localStorage.getItem(VAULT_STORAGE_KEY);
+        if (localCopy) {
+          const localEnvelope = JSON.parse(localCopy);
+          if (JSON.stringify(localEnvelope.passwordWrappedKey) === JSON.stringify(passwordWrappedKey)) {
+            const localSnapshot = await VaultCrypto.decryptSnapshotDocument(
+              new TextEncoder().encode(localCopy), key
+            );
+            applySnapshot(localSnapshot);
+          }
+        }
+
         const baselineRevisions = new Map();
         for (const note of state.notes) {
           baselineRevisions.set(makeEntityRevisionKey("note", note.id), {
