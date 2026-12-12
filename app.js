@@ -19,7 +19,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   const state = { notes: [], folders: [], filter: "all", folderId: null, activeId: null, dirty: false, dark: false };
   let vaultKey = null, passwordWrappedKey = null, recoveryWrappedKey = null, saveQueue = Promise.resolve();
   let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [];
-  let activeDriveAccount = null, driveSnapshotModifiedTime = null;
+  let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
   let saveTimer = null, toastTimer = null;
 
@@ -105,11 +105,35 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       }
     }
   }
+  async function applyBestAvailableSnapshot(remoteEnvelope, remoteBytes, key, remoteModifiedTime = null) {
+    const remoteSnapshot = await VaultCrypto.decryptSnapshotDocument(remoteBytes, key);
+    let selectedSnapshot = remoteSnapshot;
+    const localCopy = localStorage.getItem(VAULT_STORAGE_KEY);
+    if (localCopy) {
+      try {
+        const localSnapshot = await VaultCrypto.decryptSnapshotDocument(
+          new TextEncoder().encode(localCopy), key
+        );
+        const savedModifiedTime = localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+        const remoteCheckpointChanged = Boolean(
+          savedModifiedTime && remoteModifiedTime && savedModifiedTime !== remoteModifiedTime
+        );
+        if (!remoteCheckpointChanged && localSnapshot.exportedAt > remoteSnapshot.exportedAt) {
+          selectedSnapshot = localSnapshot;
+        }
+      } catch {
+        // Ignore an invalid/stale local cache and use the authenticated Drive snapshot.
+      }
+    }
+    applySnapshot(selectedSnapshot);
+    return selectedSnapshot;
+  }
+
   async function openVaultWithKey(key) {
     const e = pendingSetup;
     try {
-      const snapshot = await VaultCrypto.decryptSnapshotDocument(new TextEncoder().encode(JSON.stringify(e)), key);
-      applySnapshot(snapshot);
+      const snapshotBytes = new TextEncoder().encode(pendingSnapshotDocumentText || JSON.stringify(e));
+      await applyBestAvailableSnapshot(e, snapshotBytes, key, driveSnapshotModifiedTime);
       vaultKey = key;
       passwordWrappedKey = e.passwordWrappedKey;
       recoveryWrappedKey = e.recoveryWrappedKey;
@@ -153,6 +177,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       );
       applySnapshot(snapshot);
       pendingSetup = envelope;
+      pendingSnapshotDocumentText = localDocument;
       vaultKey = key;
       passwordWrappedKey = envelope.passwordWrappedKey;
       recoveryWrappedKey = envelope.recoveryWrappedKey;
@@ -411,17 +436,6 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       const runReplay = async () => {
         // Rehydrate the most recently persisted browser snapshot only when its
         // wrapped-key identity matches the Drive vault currently being opened.
-        const localCopy = localStorage.getItem(VAULT_STORAGE_KEY);
-        if (localCopy) {
-          const localEnvelope = JSON.parse(localCopy);
-          if (JSON.stringify(localEnvelope.passwordWrappedKey) === JSON.stringify(passwordWrappedKey)) {
-            const localSnapshot = await VaultCrypto.decryptSnapshotDocument(
-              new TextEncoder().encode(localCopy), key
-            );
-            applySnapshot(localSnapshot);
-          }
-        }
-
         const baselineRevisions = new Map();
         for (const note of state.notes) {
           baselineRevisions.set(makeEntityRevisionKey("note", note.id), {
@@ -508,8 +522,8 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       const envelope = JSON.parse(text);
       VaultCrypto.validateEnvelope(envelope);
-      const snapshot = await VaultCrypto.decryptSnapshotDocument(bytes, vaultKey);
-      applySnapshot(snapshot);
+      pendingSnapshotDocumentText = text;
+      await applyBestAvailableSnapshot(envelope, bytes, vaultKey, remoteModifiedTime);
       pendingSetup = envelope;
       passwordWrappedKey = envelope.passwordWrappedKey;
       recoveryWrappedKey = envelope.recoveryWrappedKey;
@@ -587,6 +601,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       }
       VaultCrypto.validateEnvelope(downloadedEnvelope);
       pendingSetup = downloadedEnvelope;
+      pendingSnapshotDocumentText = vaultText;
       $("driveConnect").hidden = true;
       $("vaultGateTitle").textContent = "باز کردن یادداشت‌های Drive";
       $("vaultGateDescription").textContent = driveFiles.filter(f => f.name.startsWith("notenest-sync-v1-")).length +
