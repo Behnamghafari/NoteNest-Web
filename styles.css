@@ -28,3 +28,18 @@ body.dark{--bg:#1e2420;--surface:#262e29;--surface2:#303a33;--text:#edf0e9;--mut
 .recovery-code{direction:ltr;unicode-bidi:plaintext;overflow-wrap:anywhere;background:var(--surface2);border:1px dashed var(--accent);padding:15px;border-radius:12px;text-align:center;font:600 13px/2 monospace;margin:18px 0 8px;user-select:all}
 .recovery-hint{font-size:12px;line-height:2;color:var(--muted)}.vault-footnote{font-size:10px!important;margin:22px 0 0!important;line-height:1.9!important}
 .app-shell[hidden]{display:none}
+
+
+/* Google Drive connection status and manual refresh */
+.drive-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+.drive-account{display:flex;align-items:center;gap:10px;min-width:0}
+.drive-account-dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#79a879;box-shadow:0 0 0 3px #79a87920}
+.drive-account-copy{display:grid;gap:3px;min-width:0}
+.drive-account-copy strong{font-size:12px;font-weight:650;overflow-wrap:anywhere;color:var(--text)}
+.drive-account-copy small{font-size:10px;color:var(--muted)}
+.drive-refresh{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--text);padding:9px 13px;font-size:11px}
+.drive-refresh span{font-size:17px;line-height:1}
+.drive-refresh:disabled{opacity:.55;cursor:wait}
+.drive-refresh.is-loading span{animation:drive-spin .9s linear infinite}
+@keyframes drive-spin{to{transform:rotate(360deg)}}
+@media(max-width:420px){.drive-toolbar{padding:10px}.drive-account-copy strong{font-size:10px}.drive-refresh{padding:8px 10px;font-size:10px}}
