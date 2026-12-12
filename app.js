@@ -547,6 +547,9 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     driveSnapshotModifiedTime = remoteModifiedTime;
     const summary = await applyRemoteBatches(vaultKey);
     await writeEncryptedVault();
+    // Refresh the visible list after remote batches update the in-memory state.
+    setHeading();
+    render();
     if (remoteModifiedTime) {
       localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, remoteModifiedTime);
     }
