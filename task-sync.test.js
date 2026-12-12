@@ -45,3 +45,29 @@ test("Tasks merger keeps the deterministic latest revision and tombstones", () =
 test("Tasks merger rejects malformed snapshots and missing list references", () => {
   assert.throws(() => mergeSnapshots("device-web", [snapshot("device-a", [], [task])]));
 });
+
+
+test("Tasks tie-break matches Android Gson null omission and HTML-safe JSON", () => {
+  const withNullDescription = snapshot("device-a", [list], [{
+    ...task, description: null, updatedAt: 50,
+    revisionDeviceId: "same-device", revisionChangeId: "same-change"
+  }]);
+  const withDescription = snapshot("device-b", [list], [{
+    ...task, description: "A", updatedAt: 50,
+    revisionDeviceId: "same-device", revisionChangeId: "same-change"
+  }]);
+  const merged = mergeSnapshots("device-web", [withNullDescription, withDescription]);
+  // Android Gson() omits the null description, so the next serialized field
+  // ("isCompleted") sorts after "description" and the null record wins.
+  assert.equal(merged.tasks[0].description, null);
+
+  const htmlSafe = snapshot("device-a", [list], [{
+    ...task, title: "<x>", updatedAt: 60,
+    revisionDeviceId: "same-device", revisionChangeId: "same-change"
+  }]);
+  const plain = snapshot("device-b", [list], [{
+    ...task, title: "A", updatedAt: 60,
+    revisionDeviceId: "same-device", revisionChangeId: "same-change"
+  }]);
+  assert.equal(mergeSnapshots("device-web", [htmlSafe, plain]).tasks[0].title, "<x>");
+});
