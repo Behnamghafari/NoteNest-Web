@@ -131,13 +131,16 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
 
   async function openVaultWithKey(key) {
     const e = pendingSetup;
+    let stage = "رمزگشایی Snapshot رمزگذاری‌شده";
     try {
       const snapshotBytes = new TextEncoder().encode(pendingSnapshotDocumentText || JSON.stringify(e));
       await applyBestAvailableSnapshot(e, snapshotBytes, key, driveSnapshotModifiedTime);
       vaultKey = key;
       passwordWrappedKey = e.passwordWrappedKey;
       recoveryWrappedKey = e.recoveryWrappedKey;
+      stage = "خواندن و اعمال بسته‌های همگام‌سازی";
       await applyRemoteBatches(key);
+      stage = "ذخیره نسخه رمزگذاری‌شده در مرورگر";
       // Keep only an encrypted local snapshot so a page reload can restore the
       // unlocked view even when Google OAuth needs to be renewed.
       await writeEncryptedVault();
@@ -161,7 +164,8 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       if (vaultKey === key) vaultKey = null;
       passwordWrappedKey = null;
       recoveryWrappedKey = null;
-      throw error;
+      const detail = error?.message || "خطای نامشخص";
+      throw new Error("بازکردن کلید موفق بود، اما مرحلهٔ «" + stage + "» ناموفق شد: " + detail);
     }
   }
   async function restoreLocalVaultSession() {
@@ -191,9 +195,16 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
 
   async function unlockVault(secret) {
     const e = pendingSetup;
-    const key = unlockUsesRecovery
-      ? await VaultCrypto.unwrapVaultKeyWithRecoveryKey(e.recoveryWrappedKey, secret)
-      : await VaultCrypto.unwrapVaultKeyWithPassword(e.passwordWrappedKey, secret);
+    let key;
+    try {
+      key = unlockUsesRecovery
+        ? await VaultCrypto.unwrapVaultKeyWithRecoveryKey(e.recoveryWrappedKey, secret)
+        : await VaultCrypto.unwrapVaultKeyWithPassword(e.passwordWrappedKey, secret);
+    } catch {
+      throw new Error(unlockUsesRecovery
+        ? "کلید بازیابی با اطلاعات رمزگذاری‌شدهٔ این خزانه مطابقت ندارد؛ یا فرادادهٔ کلید معتبر نیست."
+        : "رمز واردشده نتوانست کلید این خزانه را باز کند؛ ممکن است رمز متفاوت باشد یا فرادادهٔ کلید ناسازگار باشد.");
+    }
     return openVaultWithKey(key);
   }
   function id() { return crypto.randomUUID(); }
@@ -382,7 +393,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     if(!secret)return gateError("اطلاعات ورود را وارد کن.");
     $("vaultUnlockButton").disabled=true;
     try{await unlockVault(secret);showToast("خزانه باز شد.");}
-    catch{gateError(unlockUsesRecovery?"کلید بازیابی معتبر نیست.":"رمز عبور اشتباه است یا خزانه آسیب دیده.");}
+    catch(error){gateError(error?.message || "بازکردن خزانه ناموفق بود؛ نسخهٔ رمزگذاری‌شده دست‌نخورده باقی مانده است.");}
     finally{$("vaultUnlockButton").disabled=false;}
   });
   $("toggleRecoveryUnlock").addEventListener("click",()=>{
