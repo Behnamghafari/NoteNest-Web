@@ -118,10 +118,10 @@ function androidGsonJson(record) {
   for (const field of fields) {
     if (record[field] !== null && record[field] !== undefined) ordered[field] = record[field];
   }
-  return JSON.stringify(ordered).replace(/[<>&='\\u2028\\u2029]/g, character => ({
+  return JSON.stringify(ordered).replace(/[<>&='\u2028\u2029]/g, character => ({
     "<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
     "=": "\\u003d", "'": "\\u0027",
-    "\\u2028": "\\u2028", "\\u2029": "\\u2029"
+    "\u2028": "\\u2028", "\u2029": "\\u2029"
   })[character]);
 }
 function compareRecords(a, b, isList) {
