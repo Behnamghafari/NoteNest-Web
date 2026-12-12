@@ -104,13 +104,25 @@ function compareText(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 // TaskSnapshotMerger uses Gson() (without serializeNulls and with HTML-safe
 // escaping) for its final deterministic tie-break. Mirror that representation
 // so simultaneous equal revisions resolve identically on Android and Web.
-function androidGsonJson(value) {
-  return JSON.stringify(value, (_key, item) => item === null ? undefined : item)
-    .replace(/[<>&='\u2028\u2029]/g, character => ({
-      "<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
-      "=": "\\u003d", "'": "\\u0027",
-      "\u2028": "\\u2028", "\u2029": "\\u2029"
-    })[character]);
+function androidGsonJson(record) {
+  // Kotlin data-class declaration order is the field order Gson serializes.
+  // Build that order explicitly instead of trusting arbitrary JS insertion
+  // order from UI forms, imports, or merged records.
+  const fields = record && Object.hasOwn(record, "listSyncId")
+    ? ["syncId", "listSyncId", "title", "description", "isCompleted", "dueAt",
+       "position", "createdAt", "updatedAt", "completedAt", "deletedAt",
+       "revisionDeviceId", "revisionChangeId", "startAt", "endAt"]
+    : ["syncId", "title", "position", "createdAt", "updatedAt", "deletedAt",
+       "revisionDeviceId", "revisionChangeId"];
+  const ordered = {};
+  for (const field of fields) {
+    if (record[field] !== null && record[field] !== undefined) ordered[field] = record[field];
+  }
+  return JSON.stringify(ordered).replace(/[<>&='\\u2028\\u2029]/g, character => ({
+    "<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
+    "=": "\\u003d", "'": "\\u0027",
+    "\\u2028": "\\u2028", "\\u2029": "\\u2029"
+  })[character]);
 }
 function compareRecords(a, b, isList) {
   return a.updatedAt - b.updatedAt ||
