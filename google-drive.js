@@ -109,7 +109,12 @@ export async function connectGoogleDrive(clientId, scopes, {
   if (reuseSession && restoreSessionToken()) {
     try {
       const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
-      return accountDetails(user, tokenExpiresAt, true);
+      if (user.email_verified === true && typeof user.email === "string") {
+        return accountDetails(user, tokenExpiresAt, true);
+      }
+      // The previous token may predate the email scope. Request an updated
+      // grant interactively rather than showing an unverified/empty identity.
+      clearSessionToken();
     } catch (error) {
       clearSessionToken();
       if (!allowInteractive) throw new Error("نشست اتصال گوگل منقضی شده؛ برای اتصال دوباره دکمه را بزن.");
