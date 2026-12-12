@@ -36,6 +36,17 @@ async function sha256Hex(value) {
   return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function accountDetails(user, expiresAt, reused = false) {
+  if (!user?.sub) throw new Error("شناسه حساب گوگل دریافت نشد.");
+  return {
+    accountFingerprint: await sha256Hex(user.sub),
+    email: user.email_verified === true && typeof user.email === "string" ? user.email : null,
+    name: typeof user.name === "string" ? user.name : null,
+    expiresAt,
+    reused
+  };
+}
+
 async function readJsonResponse(response, stage) {
   const contentType = response.headers.get("content-type") || "نامشخص";
   const body = await response.text();
@@ -98,8 +109,7 @@ export async function connectGoogleDrive(clientId, scopes, {
   if (reuseSession && restoreSessionToken()) {
     try {
       const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
-      if (!user.sub) throw new Error("شناسه حساب گوگل دریافت نشد.");
-      return { accountFingerprint: await sha256Hex(user.sub), expiresAt: tokenExpiresAt, reused: true };
+      return accountDetails(user, tokenExpiresAt, true);
     } catch (error) {
       clearSessionToken();
       if (!allowInteractive) throw new Error("نشست اتصال گوگل منقضی شده؛ برای اتصال دوباره دکمه را بزن.");
@@ -124,9 +134,7 @@ export async function connectGoogleDrive(clientId, scopes, {
         } catch {}
         try {
           const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
-          if (!user.sub) throw new Error("شناسه پایدار حساب گوگل دریافت نشد.");
-          const accountFingerprint = await sha256Hex(user.sub);
-          resolve({ accountFingerprint, expiresAt: tokenExpiresAt });
+          resolve(await accountDetails(user, tokenExpiresAt, false));
         } catch (error) {
           clearSessionToken();
           reject(error);
