@@ -44,10 +44,9 @@ self.addEventListener("fetch", event => {
 
   // Prefer fresh app code; use the precached copy only when offline.
   event.respondWith(
-    fetch(request).then(response => {
+    fetch(request).then(async response => {
       if (response.ok) {
-        const copy = response.clone();
-        event.waitUntil(caches.open(CACHE).then(cache => cache.put(request, copy)));
+        await caches.open(CACHE).then(cache => cache.put(request, response.clone()));
       }
       return response;
     }).catch(async () => {
