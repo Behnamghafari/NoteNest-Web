@@ -3,24 +3,12 @@ const STORE_NAME = "keys";
 const SESSION_ID_KEY = "notenest.web.session-id.v1";
 const ENCRYPTED_KEY_KEY = "notenest.web.session-vault-key.v1";
 
-function readSessionValue(key) {
-  return localStorage.getItem(key) || sessionStorage.getItem(key);
-}
-
-function writeSessionValue(key, value) {
-  localStorage.setItem(key, value);
-  sessionStorage.removeItem(key);
-}
-
-function removeSessionValue(key) {
-  localStorage.removeItem(key);
-  sessionStorage.removeItem(key);
-}
-
 function sessionId() {
-  let id = readSessionValue(SESSION_ID_KEY);
-  if (!id) id = crypto.randomUUID();
-  writeSessionValue(SESSION_ID_KEY, id);
+  let id = sessionStorage.getItem(SESSION_ID_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    sessionStorage.setItem(SESSION_ID_KEY, id);
+  }
   return id;
 }
 
@@ -70,7 +58,7 @@ export async function storeSessionVaultKey(rawKey) {
     rawKey
   ));
   await withStore("readwrite", store => store.put(wrappingKey, id));
-  writeSessionValue(ENCRYPTED_KEY_KEY, JSON.stringify({
+  sessionStorage.setItem(ENCRYPTED_KEY_KEY, JSON.stringify({
     sessionId: id,
     nonce: Array.from(nonce),
     ciphertext: Array.from(ciphertext)
@@ -78,10 +66,8 @@ export async function storeSessionVaultKey(rawKey) {
 }
 
 export async function restoreSessionVaultKey() {
-  const encoded = readSessionValue(ENCRYPTED_KEY_KEY);
-  const id = readSessionValue(SESSION_ID_KEY);
-  if (encoded) writeSessionValue(ENCRYPTED_KEY_KEY, encoded);
-  if (id) writeSessionValue(SESSION_ID_KEY, id);
+  const encoded = sessionStorage.getItem(ENCRYPTED_KEY_KEY);
+  const id = sessionStorage.getItem(SESSION_ID_KEY);
   if (!encoded || !id) return null;
   const record = JSON.parse(encoded);
   if (record.sessionId !== id || !Array.isArray(record.nonce) || !Array.isArray(record.ciphertext)) {
@@ -108,9 +94,9 @@ export async function restoreSessionVaultKey() {
 }
 
 export async function clearSessionVaultKey() {
-  const id = readSessionValue(SESSION_ID_KEY);
-  removeSessionValue(ENCRYPTED_KEY_KEY);
-  removeSessionValue(SESSION_ID_KEY);
+  const id = sessionStorage.getItem(SESSION_ID_KEY);
+  sessionStorage.removeItem(ENCRYPTED_KEY_KEY);
+  sessionStorage.removeItem(SESSION_ID_KEY);
   if (id) {
     try { await withStore("readwrite", store => store.delete(id)); } catch {}
   }
