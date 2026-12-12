@@ -422,7 +422,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     const batchFiles = driveFiles
       .filter(file => file.name.startsWith("notenest-sync-v1-"))
       .map(file => {
-        const match = /^notenest-sync-v1-([0-9a-f-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\\.json$/i.exec(file.name);
+        const match = /^notenest-sync-v1-([0-9a-f-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\.json$/i.exec(file.name);
         if (!match) throw new Error("نام یکی از فایل‌های همگام‌سازی معتبر نیست: " + file.name);
         return { file, deviceId: match[1].toLowerCase(), first: Number(match[2]), last: Number(match[3]) };
       })
