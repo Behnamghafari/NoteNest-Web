@@ -61,6 +61,22 @@ test("Tasks tie-break matches Android Gson null omission and HTML-safe JSON", ()
   // ("isCompleted") sorts after "description" and the null record wins.
   assert.equal(merged.tasks[0].description, null);
 
+  // Field insertion order in JavaScript objects must not change Android's
+  // Gson tie-break result; Kotlin serializes fields in declaration order.
+  const reorderedNull = Object.fromEntries(Object.entries({
+    ...task, description: null, updatedAt: 50,
+    revisionDeviceId: "same-device", revisionChangeId: "same-change"
+  }).reverse());
+  const reorderedNonNull = Object.fromEntries(Object.entries({
+    ...task, description: "A", updatedAt: 50,
+    revisionDeviceId: "same-device", revisionChangeId: "same-change"
+  }).reverse());
+  const reordered = mergeSnapshots("device-web", [
+    snapshot("device-a", [list], [reorderedNull]),
+    snapshot("device-b", [list], [reorderedNonNull])
+  ]);
+  assert.equal(reordered.tasks[0].description, null);
+
   const htmlSafe = snapshot("device-a", [list], [{
     ...task, title: "<x>", updatedAt: 60,
     revisionDeviceId: "same-device", revisionChangeId: "same-change"
