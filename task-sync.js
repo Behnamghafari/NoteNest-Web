@@ -100,29 +100,30 @@ async function decryptSnapshot(documentBytes, vaultKey) {
   finally { plaintext.fill(0); }
 }
 function compareText(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+// TaskSnapshotMerger uses Gson() (without serializeNulls and with HTML-safe
+// escaping) for its final deterministic tie-break. Mirror that representation
+// so simultaneous equal revisions resolve identically on Android and Web.
+function androidGsonJson(value) {
+  return JSON.stringify(value, (_key, item) => item === null ? undefined : item)
+    .replace(/[<>&='\u2028\u2029]/g, character => ({
+      "<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
+      "=": "\\u003d", "'": "\\u0027",
+      "\u2028": "\\u2028", "\u2029": "\\u2029"
+    })[character]);
+}
 function compareRecords(a, b, isList) {
   return a.updatedAt - b.updatedAt ||
     compareText(a.revisionDeviceId, b.revisionDeviceId) ||
     compareText(a.revisionChangeId, b.revisionChangeId) ||
     (isList ? Number(a.deletedAt !== null) - Number(b.deletedAt !== null) : 0) ||
-    compareText(JSON.stringify(a), JSON.stringify(b));
+    compareText(androidGsonJson(a), androidGsonJson(b));
 }
 function mergeSnapshots(deviceId, snapshots) {
   if (typeof deviceId !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(deviceId) || !Array.isArray(snapshots) || !snapshots.length) {
     throw new TypeError("Invalid Tasks merge input.");
   }
   snapshots.forEach(validateSnapshot);
-  const latest = (records, isList) => [...new Map(
-    records.flatMap(s => isList ? s.lists : s.tasks).map(record => [record.syncId, record])
-  ).values()];
-  const pickLatest = records => {
-    const grouped = new Map();
-    for (const record of records) {
-      const current = grouped.get(record.syncId);
-      if (!current || compareRecords(current, record, records === listRecords) < 0) grouped.set(record.syncId, record);
-    }
-    return [...grouped.values()].sort((a,b) => compareText(a.syncId,b.syncId));
-  };
   const listRecords = snapshots.flatMap(s => s.lists);
   const taskRecords = snapshots.flatMap(s => s.tasks);
   const merge = (records, isList) => {
