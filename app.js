@@ -14,9 +14,12 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   const LEGACY_STORAGE_KEY = "notenest.web.local.v1";
   const VAULT_STORAGE_KEY = "notenest.web.vault.v1";
   const PREFS_STORAGE_KEY = "notenest.web.prefs.v1";
+  const DRIVE_ACCOUNT_INFO_KEY = "notenest.web.drive-account-info.v1";
+  const DRIVE_SNAPSHOT_MODIFIED_KEY = "notenest.web.drive-snapshot-modified.v1";
   const state = { notes: [], folders: [], filter: "all", folderId: null, activeId: null, dirty: false, dark: false };
   let vaultKey = null, passwordWrappedKey = null, recoveryWrappedKey = null, saveQueue = Promise.resolve();
   let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [];
+  let activeDriveAccount = null, driveSnapshotModifiedTime = null;
   const fa = new Intl.NumberFormat("fa-IR");
   let saveTimer = null, toastTimer = null;
 
@@ -54,7 +57,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       .catch(error=>{$("saveState").textContent="خطا در ذخیره";showToast("ذخیره امن انجام نشد: "+(error?.message||"خطا"));});
     return saveQueue;
   }
-  function revealApp(){ $("vaultGate").hidden=true;document.querySelector(".app-shell").hidden=false;setHeading();render(); }
+  function revealApp(){ $("vaultGate").hidden=true;document.querySelector(".app-shell").hidden=false;setHeading();render();updateDriveAccountDisplay(null,"نشست امن مرورگر"); }
   function gateError(message){$("vaultError").textContent=message;$("vaultError").hidden=false;}
   function showSetup(){ $("vaultSetupForm").hidden=false;$("vaultUnlockForm").hidden=true;$("vaultRecoveryStep").hidden=true;$("vaultGateTitle").textContent="ساخت خزانهٔ امن";$("vaultGateDescription").textContent="رمز عبور و کلید بازیابی بساز. یادداشت‌ها روی این دستگاه رمزگذاری‌شده ذخیره می‌شوند."; }
   function showUnlock(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=false;$("vaultGateTitle").textContent="باز کردن خزانه";$("vaultGateDescription").textContent="برای دسترسی به یادداشت‌ها، رمز عبور یا کلید بازیابی را وارد کن."; }
@@ -67,7 +70,28 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     $("vaultGateDescription").textContent="در حال بازیابی نشست قبلی…";
     $("driveConnect").hidden=false;
     if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+    updateDriveButton();
+    updateDriveAccountDisplay(null, "در حال بازیابی نشست امن…");
+
+    // Restore the encrypted local copy before OAuth. An expired Drive token
+    // must not send a previously unlocked user back to the login gate.
     if (localStorage.getItem(DRIVE_ACCOUNT_KEY)) {
+      try {
+        if (await restoreLocalVaultSession()) {
+          $("driveConnect").hidden = true;
+          updateDriveAccountDisplay(null, "یادداشت‌های محلی بازیابی شد · بررسی اتصال ابری…");
+          try {
+            await refreshDriveData({ silent: true, quiet: true });
+          } catch (error) {
+            setDriveSyncStatus("آفلاین · نمایش نسخهٔ رمزگذاری‌شدهٔ ذخیره‌شده");
+            showToast("یادداشت‌های ذخیره‌شده نمایش داده شدند؛ برای اتصال دوباره، تازه‌سازی را بزن.");
+          }
+          return;
+        }
+      } catch (error) {
+        showToast("بازیابی نسخهٔ محلی انجام نشد؛ اتصال ابری دوباره بررسی می‌شود.");
+      }
+
       $("driveConnect").disabled = true;
       $("driveConnect").textContent = "در حال اتصال دوباره…";
       try {
@@ -90,6 +114,12 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       passwordWrappedKey = e.passwordWrappedKey;
       recoveryWrappedKey = e.recoveryWrappedKey;
       await applyRemoteBatches(key);
+      // Keep only an encrypted local snapshot so a page reload can restore the
+      // unlocked view even when Google OAuth needs to be renewed.
+      await writeEncryptedVault();
+      if (driveSnapshotModifiedTime) {
+        localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, driveSnapshotModifiedTime);
+      }
       // Commit the candidate Google account only after cryptographic unlock and
       // remote replay have both succeeded. Failed attempts never pin an account.
       driveAccountBinding.commit();
@@ -101,6 +131,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       $("vaultSecret").value = "";
       $("vaultRecoverySecret").value = "";
       revealApp();
+      updateDriveAccountDisplay(null, "متصل · " + fa.format(state.notes.length) + " یادداشت");
     } catch (error) {
       key.fill(0);
       if (vaultKey === key) vaultKey = null;
@@ -109,6 +140,30 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       throw error;
     }
   }
+  async function restoreLocalVaultSession() {
+    const localDocument = localStorage.getItem(VAULT_STORAGE_KEY);
+    if (!localDocument) return false;
+    const key = await SessionVault.restoreSessionVaultKey();
+    if (!key) return false;
+    try {
+      const envelope = JSON.parse(localDocument);
+      VaultCrypto.validateEnvelope(envelope);
+      const snapshot = await VaultCrypto.decryptSnapshotDocument(
+        new TextEncoder().encode(localDocument), key
+      );
+      applySnapshot(snapshot);
+      pendingSetup = envelope;
+      vaultKey = key;
+      passwordWrappedKey = envelope.passwordWrappedKey;
+      recoveryWrappedKey = envelope.recoveryWrappedKey;
+      revealApp();
+      return true;
+    } catch (error) {
+      key.fill(0);
+      throw error;
+    }
+  }
+
   async function unlockVault(secret) {
     const e = pendingSetup;
     const key = unlockUsesRecovery
@@ -123,7 +178,30 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   }
   function showToast(message) {
     $("toast").textContent = message; $("toast").classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2200);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2800);
+  }
+  function readSavedDriveAccount() {
+    try {
+      const value = JSON.parse(localStorage.getItem(DRIVE_ACCOUNT_INFO_KEY) || "null");
+      return value && typeof value === "object" ? value : null;
+    } catch { return null; }
+  }
+  function updateDriveAccountDisplay(account = activeDriveAccount, status = "اتصال آماده است") {
+    if (account) {
+      activeDriveAccount = account;
+      try {
+        localStorage.setItem(DRIVE_ACCOUNT_INFO_KEY, JSON.stringify({
+          email: account.email || null,
+          name: account.name || null
+        }));
+      } catch {}
+    }
+    const saved = account || readSavedDriveAccount();
+    $("driveAccountEmail").textContent = saved?.email || saved?.name || "حساب گوگل متصل";
+    $("driveSyncStatus").textContent = status;
+  }
+  function setDriveSyncStatus(status) {
+    $("driveSyncStatus").textContent = status;
   }
   function folderName(folderId) { return state.folders.find(f => f.id === folderId)?.name || "بدون پوشه"; }
   function visibleNotes() {
@@ -403,6 +481,62 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       store.close();
     }
   }
+  async function refreshDriveData({ silent = false, quiet = false } = {}) {
+    if (!vaultKey) throw new Error("خزانه باز نیست؛ ابتدا آن را باز کن.");
+    const account = await GoogleDrive.connectGoogleDrive(
+      GOOGLE_CLIENT_ID,
+      GOOGLE_DRIVE_SCOPES,
+      { prompt: "", reuseSession: true, allowInteractive: !silent }
+    );
+    const boundFingerprint = driveAccountBinding.getBoundFingerprint();
+    if (boundFingerprint && boundFingerprint !== account.accountFingerprint) {
+      throw new Error("حساب گوگل فعال با حسابی که این خزانه را باز کرده متفاوت است؛ برای محافظت از داده‌ها، تازه‌سازی متوقف شد.");
+    }
+
+    updateDriveAccountDisplay(account, "اتصال برقرار · دریافت تغییرات…");
+    const rootFolder = await GoogleDrive.findNoteNestFolder();
+    if (!rootFolder) throw new Error("پوشهٔ NoteNest در Google Drive پیدا نشد.");
+    const files = await GoogleDrive.listNoteNestFiles(rootFolder.id);
+    const vaultCandidates = files.filter(file => file.name === "vault-v1.json");
+    const vaultFile = vaultCandidates.find(file => file.mimeType === "application/json");
+    if (!vaultFile) throw new Error("فایل معتبر vault-v1.json در پوشهٔ NoteNest پیدا نشد.");
+
+    const remoteModifiedTime = vaultFile.modifiedTime || null;
+    const savedModifiedTime = localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+    if (!savedModifiedTime || !remoteModifiedTime || savedModifiedTime !== remoteModifiedTime) {
+      const bytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      const envelope = JSON.parse(text);
+      VaultCrypto.validateEnvelope(envelope);
+      const snapshot = await VaultCrypto.decryptSnapshotDocument(bytes, vaultKey);
+      applySnapshot(snapshot);
+      pendingSetup = envelope;
+      passwordWrappedKey = envelope.passwordWrappedKey;
+      recoveryWrappedKey = envelope.recoveryWrappedKey;
+      // This is ciphertext only. The plaintext snapshot stays in memory.
+      localStorage.setItem(VAULT_STORAGE_KEY, text);
+    }
+
+    driveFolderId = rootFolder.id;
+    driveFiles = files;
+    driveSnapshotModifiedTime = remoteModifiedTime;
+    const summary = await applyRemoteBatches(vaultKey);
+    await writeEncryptedVault();
+    if (remoteModifiedTime) {
+      localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, remoteModifiedTime);
+    }
+    if (!boundFingerprint) driveAccountBinding.stage(account.accountFingerprint);
+    driveAccountBinding.commit();
+    updateDriveAccountDisplay(account,
+      "همگام شد · " + fa.format(state.notes.length) + " یادداشت · " +
+      fa.format(files.filter(file => file.name.startsWith("notenest-sync-v1-")).length) + " بسته");
+    if (!quiet) {
+      showToast("تازه‌سازی انجام شد؛ " + fa.format(summary.appliedChanges) +
+        " تغییر جدید · " + fa.format(state.notes.length) + " یادداشت");
+    }
+    return summary;
+  }
+
   function updateDriveButton() {
     const button = $("driveConnect");
     const bound = driveAccountBinding.getBoundFingerprint();
@@ -418,6 +552,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
         GOOGLE_DRIVE_SCOPES,
         { prompt: "", reuseSession: true, allowInteractive: !silent }
       );
+      updateDriveAccountDisplay(account, "حساب گوگل تأیید شد · در حال خواندن یادداشت‌ها…");
       // This is only a candidate until the user successfully unlocks the vault.
       // A stale or previously failed binding must not block account recovery.
       driveAccountBinding.stage(account.accountFingerprint);
@@ -436,6 +571,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
         }
         throw new Error("فایل vault-v1.json در پوشهٔ NoteNest پیدا نشد. هنوز خزانه‌ای برای نمایش پیدا نشده است.");
       }
+      driveSnapshotModifiedTime = vaultFile.modifiedTime || null;
       stage = "دانلود فایل رمزگذاری‌شده خزانه";
       const vaultBytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
       stage = "بررسی ساختار فایل خزانه";
@@ -483,6 +619,22 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       throw new Error(diagnostic);
     }
   }
+  $("refreshDrive").addEventListener("click", async () => {
+    const button = $("refreshDrive");
+    button.disabled = true;
+    button.classList.add("is-loading");
+    setDriveSyncStatus("در حال دریافت تغییرات از Google Drive…");
+    try {
+      await refreshDriveData({ silent: false });
+    } catch (error) {
+      setDriveSyncStatus("اتصال تازه‌سازی ناموفق بود · نسخهٔ محلی حفظ شد");
+      showToast(error?.message || "تازه‌سازی از Google Drive ناموفق بود.");
+    } finally {
+      button.disabled = false;
+      button.classList.remove("is-loading");
+    }
+  });
+
   $("driveConnect").addEventListener("click", async () => {
     const button = $("driveConnect");
     button.disabled = true;
