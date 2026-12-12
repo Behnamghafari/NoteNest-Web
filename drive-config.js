@@ -5,5 +5,6 @@ export const GOOGLE_CLIENT_ID = "133014235496-c18i79ncbrljkrpv5s58ivp91tq1fkd9.a
 export const GOOGLE_DRIVE_SCOPES = [
   "https://www.googleapis.com/auth/drive.readonly",
   "openid",
-  "profile"
+  "profile",
+  "email"
 ].join(" ");
