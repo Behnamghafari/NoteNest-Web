@@ -27,7 +27,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [], tasksController = null, passwordManagerController = null;
   let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
-  let saveTimer = null, toastTimer = null, editorMode = "write";
+  let saveTimer = null, toastTimer = null, editorMode = "write", isViewingNote = false;
 
   function loadPreferences() {
     try { state.dark = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || "{}").dark === true; } catch { state.dark = false; }
@@ -401,14 +401,32 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   }
   function openEditor(noteId=null) {
     let note=state.notes.find(n=>n.id===noteId);
+    const isNewNote=!note;
     if(!note){if(readOnlyMode)return;const now=Date.now();note={id:id(),title:"",content:"",folderId:state.filter==="folder"?state.folderId:null,favorite:false,createdAt:now,updatedAt:now};state.notes.unshift(note);}
-    state.activeId=note.id;editorMode="write";$("noteTitle").value=note.title;$("noteContent").value=note.content;
-    $("noteContent").hidden=false;$("markdownPreview").hidden=true;$("editorWriteMode").classList.add("active");$("editorPreviewMode").classList.remove("active");
-    $("noteTitle").readOnly=readOnlyMode;$("noteContent").readOnly=readOnlyMode;$("noteFolder").disabled=readOnlyMode;
+    state.activeId=note.id;
+    isViewingNote=!isNewNote&&!readOnlyMode;
+    $("noteTitle").value=note.title;$("noteContent").value=note.content;
+    $("noteTitle").readOnly=readOnlyMode||isViewingNote;
+    $("noteContent").readOnly=readOnlyMode||isViewingNote;
+    $("noteFolder").disabled=readOnlyMode||isViewingNote;
     renderFolderOptions(note.folderId);$("favoriteNote").textContent=note.favorite?"★":"☆";
     $("deleteNote").style.visibility=note.title||note.content?"visible":"hidden";
-    $("editorFolderLabel").textContent=folderName(note.folderId);$("editorBackdrop").hidden=false;
-    $("saveState").textContent="ذخیره‌شده";updateWordCount();setTimeout(()=>$("noteTitle").focus(),30);
+    $("editorFolderLabel").textContent=folderName(note.folderId);
+    $("editorBackdrop").hidden=false;
+    document.body.classList.add("editor-open");
+    $("editNote").hidden=!isViewingNote;
+    $("editor-mode-switch").hidden=isViewingNote;
+    setEditorMode(isViewingNote?"preview":"write");
+    $("saveState").textContent="ذخیره‌شده";updateWordCount();
+    if(!isViewingNote)setTimeout(()=>$("noteTitle").focus(),30);
+  }
+  function beginEditingNote() {
+    if(readOnlyMode||!isViewingNote)return;
+    isViewingNote=false;
+    $("noteTitle").readOnly=false;$("noteContent").readOnly=false;$("noteFolder").disabled=false;
+    $("editNote").hidden=true;$("editor-mode-switch").hidden=false;
+    setEditorMode("write");
+    $("noteTitle").focus();
   }
   function setEditorMode(mode) {
     editorMode=mode==="preview"?"preview":"write";
@@ -419,10 +437,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     if(preview)renderMarkdown($("noteContent").value,$("markdownPreview"));else $("noteContent").focus();
   }
   function closeEditor() {
-    if(!readOnlyMode)commitEditor();$("editorBackdrop").hidden=true;state.activeId=null;render();
+    if(!readOnlyMode&&!isViewingNote)commitEditor();
+    $("editorBackdrop").hidden=true;document.body.classList.remove("editor-open");
+    state.activeId=null;isViewingNote=false;render();
   }
   function commitEditor() {
-    if(readOnlyMode)return;
+    if(readOnlyMode||isViewingNote)return;
     const note=state.notes.find(n=>n.id===state.activeId);if(!note)return;
     note.title=$("noteTitle").value;note.content=$("noteContent").value;note.folderId=$("noteFolder").value||null;note.updatedAt=Date.now();
     $("editorFolderLabel").textContent=folderName(note.folderId);
@@ -472,11 +492,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
   });
   $("closeEditor").addEventListener("click",closeEditor);
-  $("editorBackdrop").addEventListener("click",e=>{if(e.target===$("editorBackdrop"))closeEditor();});
+  $("editNote").addEventListener("click",beginEditingNote);
+  $("editorBackdrop").addEventListener("click",e=>{if(e.target===$("editorBackdrop"))return;});
   $("noteTitle").addEventListener("input",scheduleSave);$("noteContent").addEventListener("input",scheduleSave);
   $("editorWriteMode").addEventListener("click",()=>setEditorMode("write"));$("editorPreviewMode").addEventListener("click",()=>setEditorMode("preview"));
   $("noteFolder").addEventListener("change",scheduleSave);
-  $("favoriteNote").addEventListener("click",()=>{if(readOnlyMode)return;const n=state.notes.find(x=>x.id===state.activeId);if(!n)return;n.favorite=!n.favorite;$("favoriteNote").textContent=n.favorite?"★":"☆";commitEditor();render();});
+  $("favoriteNote").addEventListener("click",()=>{if(readOnlyMode)return;const n=state.notes.find(x=>x.id===state.activeId);if(!n)return;n.favorite=!n.favorite;$("favoriteNote").textContent=n.favorite?"★":"☆";if(isViewingNote)persist();else commitEditor();render();});
   $("deleteNote").addEventListener("click",deleteActive);
   $("searchInput").addEventListener("input",render);$("sortSelect").addEventListener("change",render);
   $("mobileMenu").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
