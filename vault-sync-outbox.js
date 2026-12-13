@@ -27,43 +27,41 @@ export async function prepareEncryptedOutboxBatch({
   }
   if (!Number.isSafeInteger(now) || now < 0) throw new TypeError("Invalid batch timestamp.");
 
-  const range = await store.reserveOutboxSequences(changes.length);
   const batchId = requireUuid(randomUUID(), "batch");
-  const normalizedChanges = changes.map((item, index) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) throw new TypeError("Invalid pending sync change.");
-    const changeId = requireUuid(item.changeId || randomUUID(), "change");
-    const updatedAt = item.revision?.updatedAt ?? now;
-    if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) throw new TypeError("Invalid change revision timestamp.");
-    return {
-      ...item,
-      changeId,
-      sequence: range.firstSequence + index,
-      revision: {
-        updatedAt,
-        deviceId: canonicalDeviceId,
-        changeId
-      }
+  const changeIds = changes.map(item => requireUuid(item?.changeId || randomUUID(), "change"));
+  const range = await store.reserveOutboxSequences(changes.length);
+  try {
+    const normalizedChanges = changes.map((item, index) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) throw new TypeError("Invalid pending sync change.");
+      const updatedAt = item.revision?.updatedAt ?? (item.operation === "upsert" ? item.payload?.updatedAt : now);
+      if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) throw new TypeError("Invalid change revision timestamp.");
+      return {
+        ...item,
+        changeId: changeIds[index],
+        sequence: range.firstSequence + index,
+        revision: { updatedAt, deviceId: canonicalDeviceId, changeId: changeIds[index] }
+      };
+    });
+    const batch = {
+      protocolVersion: 1, batchId, deviceId: canonicalDeviceId,
+      firstSequence: range.firstSequence, lastSequence: range.lastSequence,
+      createdAt: now, changes: normalizedChanges
     };
-  });
-  const batch = {
-    protocolVersion: 1,
-    batchId,
-    deviceId: canonicalDeviceId,
-    firstSequence: range.firstSequence,
-    lastSequence: range.lastSequence,
-    createdAt: now,
-    changes: normalizedChanges
-  };
-  const encryptedDocument = await encode(batch, vaultKey);
-  await store.enqueueOutboxBatch({
-    firstSequence: batch.firstSequence,
-    lastSequence: batch.lastSequence,
-    batchId,
-    deviceId: canonicalDeviceId,
-    encryptedDocument,
-    createdAt: now
-  });
-  return { batch, encryptedDocument };
+    const encryptedDocument = await encode(batch, vaultKey);
+    await store.enqueueOutboxBatch({
+      firstSequence: batch.firstSequence, lastSequence: batch.lastSequence,
+      batchId, deviceId: canonicalDeviceId, encryptedDocument, createdAt: now
+    });
+    return { batch, encryptedDocument };
+  } catch (error) {
+    if (typeof store.rollbackOutboxSequences === "function") {
+      const rolledBack = await store.rollbackOutboxSequences(range);
+      if (!rolledBack) {
+        throw new Error("Batch preparation failed and its reserved sequence range could not be rolled back safely: " + error.message);
+      }
+    }
+    throw error;
+  }
 }
 
 /**
