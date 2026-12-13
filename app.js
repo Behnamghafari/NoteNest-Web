@@ -7,6 +7,7 @@ import * as SessionVault from "./session-vault.js";
 import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
 import { replayRemoteBatches } from "./vault-sync-replay.js";
+import { selectSharedEntities } from "./sync-scope.js";
 
 (() => {
   "use strict";
@@ -29,11 +30,19 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   }
   function toSnapshot() {
     return { schemaVersion: 1, exportedAt: Date.now(),
-      folders: state.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt })),
+      folders: state.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt, syncOverride:f.syncOverride ?? null })),
       notes: state.notes.map(noteToSnapshot) };
   }
+  function toSharedSyncProjection() {
+    const selected = selectSharedEntities(state.folders, state.notes);
+    return {
+      folders: selected.folders.map(folder => ({ syncId: folder.id, name: folder.name,
+        parentSyncId: folder.parentSyncId ?? null, createdAt: folder.createdAt, updatedAt: folder.updatedAt })),
+      notes: selected.notes.map(noteToSnapshot)
+    };
+  }
   function applySnapshot(s) {
-    state.folders=s.folders.map(f=>({id:f.syncId,name:f.name,parentSyncId:f.parentSyncId??null,createdAt:f.createdAt,updatedAt:f.updatedAt}));
+    state.folders=s.folders.map(f=>({id:f.syncId,name:f.name,parentSyncId:f.parentSyncId??null,createdAt:f.createdAt,updatedAt:f.updatedAt,syncOverride:Object.prototype.hasOwnProperty.call(f,"syncOverride")?f.syncOverride:true}));
     state.notes=s.notes.map(noteFromSnapshot);
   }
   function importLegacyData() {
@@ -46,6 +55,9 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     } catch { state.notes=[];state.folders=[]; }
   }
   async function writeEncryptedVault() {
+    // Validate the shared projection before persisting local state; private records
+    // remain in the browser snapshot but must never enter a Drive sync payload.
+    toSharedSyncProjection();
     if(!vaultKey) throw new Error("خزانه هنوز باز نشده است.");
     const bytes=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSnapshot());
     const encryptedDocument=new TextDecoder().decode(bytes);
@@ -351,7 +363,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     }else{
       const name=$("dialogInput").value.trim();if(!name)return;
       if(state.folders.some(f=>f.name.trim()===name)){showToast("این پوشه از قبل وجود دارد.");return;}
-      const now=Date.now();state.folders.push({id:id(),name,parentSyncId:null,createdAt:now,updatedAt:now});persist();render();showToast("پوشه ساخته شد.");
+      const now=Date.now();state.folders.push({id:id(),name,parentSyncId:null,createdAt:now,updatedAt:now,syncOverride:null});persist();render();showToast("پوشه ساخته شد.");
     }
   });
   $("closeEditor").addEventListener("click",closeEditor);
@@ -501,7 +513,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
             const index = state.folders.findIndex(folder => folder.id === payload.syncId);
             const item = {
               id: payload.syncId, name: payload.name, parentSyncId: payload.parentSyncId ?? null,
-              createdAt: payload.createdAt, updatedAt: payload.updatedAt
+              createdAt: payload.createdAt, updatedAt: payload.updatedAt, syncOverride: true
             };
             if (index < 0) state.folders.push(item); else state.folders[index] = item;
           }
