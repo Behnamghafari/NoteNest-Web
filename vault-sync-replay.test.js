@@ -194,3 +194,23 @@ test("partial cursor commit keeps all winning revisions durable for retry", asyn
   assert.deepEqual(seen, ["first", "second"]);
   assert.deepEqual(await store.getCursor("device-b"), { deviceId: "device-b", nextSequence: 2 });
 });
+
+test("incremental batch selection skips local and already-acknowledged files", async () => {
+  const { selectPendingBatchFiles } = await import("./vault-sync-replay.js");
+  const cursors = new Map([
+    ["remote-a", { deviceId:"remote-a", nextSequence:5 }],
+    ["remote-b", { deviceId:"remote-b", nextSequence:2 }]
+  ]);
+  const files = [
+    { deviceId:"local", first:1, last:20 },
+    { deviceId:"remote-a", first:1, last:4 },
+    { deviceId:"remote-a", first:5, last:7 },
+    { deviceId:"remote-b", first:1, last:1 },
+    { deviceId:"remote-b", first:2, last:2 },
+    { deviceId:"new-device", first:1, last:1 }
+  ];
+  assert.deepEqual(
+    selectPendingBatchFiles(files, cursors, "local"),
+    [files[2], files[4], files[5]]
+  );
+});
