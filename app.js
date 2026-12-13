@@ -8,6 +8,7 @@ import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-s
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
 import { replayRemoteBatches } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
+import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 
 (() => {
   "use strict";
@@ -164,6 +165,7 @@ import { selectSharedEntities } from "./sync-scope.js";
       // Keep only an encrypted local snapshot so a page reload can restore the
       // unlocked view even when Google OAuth needs to be renewed.
       await writeEncryptedVault();
+      await seedAcknowledgedNotesCheckpoint();
       if (driveSnapshotModifiedTime) {
         localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, driveSnapshotModifiedTime);
         if(driveAccountFingerprint) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,driveSnapshotModifiedTime);
@@ -178,6 +180,7 @@ import { selectSharedEntities } from "./sync-scope.js";
       }
       $("vaultSecret").value = "";
       $("vaultRecoverySecret").value = "";
+      readOnlyMode = false;
       revealApp();
       updateDriveAccountDisplay(null, "متصل · " + fa.format(state.notes.length) + " یادداشت");
     } catch (error) {
@@ -206,6 +209,7 @@ import { selectSharedEntities } from "./sync-scope.js";
       vaultKey = key;
       passwordWrappedKey = envelope.passwordWrappedKey;
       recoveryWrappedKey = envelope.recoveryWrappedKey;
+      readOnlyMode = false;
       revealApp();
       return true;
     } catch (error) {
@@ -430,6 +434,7 @@ import { selectSharedEntities } from "./sync-scope.js";
   $("lockVault").addEventListener("click",async()=>{
     if(!$("editorBackdrop").hidden) closeEditor();
     await saveQueue;
+    readOnlyMode=true;
     vaultKey?.fill(0);vaultKey=null;state.notes=[];state.folders=[];
     await SessionVault.clearSessionVaultKey();
     document.querySelector(".app-shell").hidden=true;$("vaultGate").hidden=false;showUnlock();
@@ -451,6 +456,64 @@ import { selectSharedEntities } from "./sync-scope.js";
       legacyOwner=fingerprint;
     }
     return legacyOwner===fingerprint ? "default" : fingerprint;
+  }
+  async function seedAcknowledgedNotesCheckpoint() {
+    if(!driveAccountFingerprint || !vaultKey) throw new Error("حساب و خزانه برای ثبت نقطه همگام‌سازی آماده نیستند.");
+    const store=await openSyncStore({namespace:syncNamespaceForAccount(driveAccountFingerprint)});
+    try {
+      const existing=await store.getMetaValue("acknowledgedSnapshot");
+      if(existing) return false;
+      const encrypted=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSharedSyncProjection());
+      await store.setMetaValue("acknowledgedSnapshot",encrypted);
+      return true;
+    } finally { store.close(); }
+  }
+
+  async function publishLocalNotesChanges() {
+    if(!vaultKey || !driveFolderId || !driveAccountFingerprint) throw new Error("نشست همگام‌سازی یادداشت‌ها آماده نیست.");
+    if(!navigator.locks?.request) throw new Error("برای ارسال امن، مرورگر باید از قفل چندتبّه پشتیبانی کند.");
+    return navigator.locks.request("notenest-vault-sync-outbox",{mode:"exclusive"},async()=>{
+      const store=await openSyncStore({namespace:syncNamespaceForAccount(driveAccountFingerprint)});
+      try {
+        const deviceId=await store.getOrCreateDeviceId();
+        let checkpoint=await store.getMetaValue("acknowledgedSnapshot");
+        if(!checkpoint) {
+          if((await store.listOutboxBatches()).length) throw new Error("صف ارسال قدیمی بدون نقطه تأییدشده پیدا شد؛ برای جلوگیری از ارسال تکراری، همگام‌سازی متوقف شد.");
+          checkpoint=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSharedSyncProjection());
+          await store.setMetaValue("acknowledgedSnapshot",checkpoint);
+        }
+        const driveStore=GoogleDrive.createEncryptedSyncDriveStore();
+        const getAccessToken=()=>GoogleDrive.getAccessToken();
+        const firstPublished=await publishPendingOutbox({
+          store,folderId:driveFolderId,vaultKey,driveStore,getAccessToken
+        });
+        checkpoint=await store.getMetaValue("acknowledgedSnapshot");
+        const previous=await VaultCrypto.decryptSnapshotDocument(checkpoint,vaultKey);
+        const current=toSharedSyncProjection();
+        const prepared=await prepareSnapshotOutboxBatches({
+          store,deviceId,previousSnapshot:previous,currentSnapshot:current,vaultKey,
+          encryptCheckpoint:snapshot=>VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,snapshot)
+        });
+        const secondPublished=await publishPendingOutbox({
+          store,folderId:driveFolderId,vaultKey,driveStore,getAccessToken
+        });
+        return {
+          changes:prepared.changes||0,
+          publishedBatches:firstPublished.length+secondPublished.length,
+          queuedBatches:prepared.batches?.length||0
+        };
+      } finally { store.close(); }
+    });
+  }
+
+  async function saveAcknowledgedNotesCheckpoint() {
+    if(!driveAccountFingerprint || !vaultKey) throw new Error("حساب و خزانه برای ثبت نقطه همگام‌سازی آماده نیستند.");
+    const store=await openSyncStore({namespace:syncNamespaceForAccount(driveAccountFingerprint)});
+    try {
+      if((await store.listOutboxBatches()).length) throw new Error("صف ارسال هنوز خالی نشده؛ نقطه همگام‌سازی به‌روزرسانی نشد.");
+      const encrypted=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSharedSyncProjection());
+      await store.setMetaValue("acknowledgedSnapshot",encrypted);
+    } finally { store.close(); }
   }
   async function applyRemoteBatches(key) {
     const batchFiles = driveFiles
@@ -568,6 +631,8 @@ import { selectSharedEntities } from "./sync-scope.js";
     updateDriveAccountDisplay(account, "اتصال برقرار · دریافت تغییرات…");
     const rootFolder = await GoogleDrive.findNoteNestFolder();
     if (!rootFolder) throw new Error("پوشهٔ NoteNest در Google Drive پیدا نشد.");
+    driveFolderId = rootFolder.id;
+    const outboxSummary = await publishLocalNotesChanges();
     const files = await GoogleDrive.listNoteNestFiles(rootFolder.id);
     const vaultCandidates = files.filter(file => file.name === "vault-v1.json");
     const vaultFile = vaultCandidates.find(file => file.mimeType === "application/json");
@@ -589,11 +654,11 @@ import { selectSharedEntities } from "./sync-scope.js";
       localStorage.setItem(VAULT_STORAGE_KEY, text);
     }
 
-    driveFolderId = rootFolder.id;
     driveFiles = files;
     driveSnapshotModifiedTime = remoteModifiedTime;
     const summary = await applyRemoteBatches(vaultKey);
     await writeEncryptedVault();
+    await saveAcknowledgedNotesCheckpoint();
     // Refresh the visible list after remote batches update the in-memory state.
     setHeading();
     render();
@@ -605,10 +670,11 @@ import { selectSharedEntities } from "./sync-scope.js";
     driveAccountBinding.commit();
     updateDriveAccountDisplay(account,
       "همگام شد · " + fa.format(state.notes.length) + " یادداشت · " +
-      fa.format(files.filter(file => file.name.startsWith("notenest-sync-v1-")).length) + " بسته");
+      fa.format(files.filter(file => file.name.startsWith("notenest-sync-v1-")).length) + " بسته · " +
+      fa.format(outboxSummary.changes) + " تغییر ارسالی");
     if (!quiet) {
-      showToast("تازه‌سازی انجام شد؛ " + fa.format(summary.appliedChanges) +
-        " تغییر جدید · " + fa.format(state.notes.length) + " یادداشت");
+      showToast("همگام‌سازی انجام شد؛ " + fa.format(outboxSummary.changes) +
+        " تغییر ارسال و " + fa.format(summary.appliedChanges) + " تغییر دریافت شد.");
     }
     return summary;
   }
@@ -727,6 +793,7 @@ import { selectSharedEntities } from "./sync-scope.js";
         if(modified) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,modified);
       }
       clearTimeout(saveTimer);
+      readOnlyMode=true;
       vaultKey?.fill(0); vaultKey=null;
       passwordWrappedKey=null; recoveryWrappedKey=null; pendingSetup=null;
       pendingSnapshotDocumentText=null; driveFiles=[]; driveFolderId=null;
