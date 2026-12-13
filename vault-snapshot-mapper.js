@@ -16,7 +16,8 @@ export function noteFromSnapshot(record) {
     lockSalt: record.lockSalt ?? null,
     lockHash: record.lockHash ?? null,
     lockIterations: record.lockIterations ?? DEFAULT_LOCK_ITERATIONS,
-    fontSize: record.fontSize ?? null
+    fontSize: record.fontSize ?? null,
+    syncOverride: Object.prototype.hasOwnProperty.call(record, "syncOverride") ? record.syncOverride : true
   };
 }
 
@@ -33,7 +34,8 @@ export function noteToSnapshot(note) {
     lockSalt: note.lockSalt ?? null,
     lockHash: note.lockHash ?? null,
     lockIterations: note.lockIterations ?? DEFAULT_LOCK_ITERATIONS,
-    fontSize: note.fontSize ?? null
+    fontSize: note.fontSize ?? null,
+    syncOverride: note.syncOverride ?? null
   };
 }
 
