@@ -1,14 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareEncryptedOutboxBatch, prepareSnapshotOutboxBatch, publishPendingOutbox } from "./vault-sync-outbox.js";
+import { prepareEncryptedOutboxBatch, prepareSnapshotOutboxBatch, prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 
 const deviceId = "123e4567-e89b-42d3-a456-426614174000";
 const key = new Uint8Array(32);
 const makeStore = () => {
   let next = 1;
   const rows = [];
+  const meta = new Map();
   return {
-    rows,
+    rows, meta,
+    async setMetaValue(key, value) { meta.set(key, value); },
+    async getMetaValue(key) { return meta.get(key) ?? null; },
     async reserveOutboxSequences(count) {
       const firstSequence = next; next += count;
       return { firstSequence, lastSequence: next - 1 };
@@ -159,4 +162,50 @@ test("does not reserve sequences when shared snapshots are unchanged", async () 
   });
   assert.equal(result.status, "unchanged");
   assert.equal(store.rows.length, 0);
+});
+
+
+test("acknowledged encrypted checkpoint is persisted before its outbox row is removed", async () => {
+  const store = makeStore();
+  const checkpointAfter = new Uint8Array([7, 7, 7]);
+  const batch = {
+    protocolVersion: 1, batchId: ids[1], deviceId, firstSequence: 1, lastSequence: 1,
+    createdAt: 50, changes: [{ ...change, changeId: ids[2], sequence: 1,
+      revision: { updatedAt: 20, deviceId, changeId: ids[2] } }]
+  };
+  store.rows.push({ firstSequence: 1, lastSequence: 1, batchId: batch.batchId,
+    deviceId, encryptedDocument: new Uint8Array([1]), checkpointAfter, createdAt: 50 });
+  await publishPendingOutbox({
+    store, folderId: "folder", vaultKey: key, getAccessToken: () => "test-active-token",
+    decode: async () => batch,
+    driveStore: {
+      async findEncryptedSyncBatch() { return []; },
+      async uploadEncryptedSyncBatch(token, folder, name) { return { id: "remote", name }; }
+    }
+  });
+  assert.deepEqual(await store.getMetaValue("acknowledgedSnapshot"), checkpointAfter);
+  assert.equal(store.rows.length, 0);
+});
+
+test("large shared diffs split into ordered batches with intermediate checkpoints", async () => {
+  const store = makeStore();
+  const uuidFor = n => "123e4567-e89b-42d3-a456-" + String(n).padStart(12, "0");
+  const notes = Array.from({length:501},(_,i)=>({
+    syncId:uuidFor(i+1000),title:"Note "+i,content:"Body",folderSyncId:null,
+    isFavorite:false,createdAt:1,updatedAt:2
+  }));
+  let idIndex=1, checkpointCount=0;
+  const result = await prepareSnapshotOutboxBatches({
+    store,deviceId,previousSnapshot:{schemaVersion:1,exportedAt:1,folders:[],notes:[]},
+    currentSnapshot:{schemaVersion:1,exportedAt:2,folders:[],notes},vaultKey:key,now:50,
+    randomUUID:()=>uuidFor(idIndex++),
+    encryptCheckpoint:async snapshot=>{checkpointCount++;return new Uint8Array([snapshot.notes.length]);},
+    encode:async()=>new Uint8Array([9])
+  });
+  assert.equal(result.status,"queued");
+  assert.equal(result.changes,501);
+  assert.equal(result.batches.length,2);
+  assert.deepEqual(store.rows.map(row=>[row.firstSequence,row.lastSequence]),[[1,500],[501,501]]);
+  assert.deepEqual(store.rows.map(row=>row.checkpointAfter[0]),[500,501]);
+  assert.equal(checkpointCount,2);
 });
