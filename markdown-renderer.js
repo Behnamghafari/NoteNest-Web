@@ -1,7 +1,7 @@
 const INLINE = new RegExp("(?<code>\\x60[^\\x60]+\\x60)|(?<link>\\[[^\\]]+\\]\\([^)]+\\))|(?<strong>\\*\\*[^*]+\\*\\*)|(?<strong2>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\\*[^*]+\\*)|(?<em2>_[^_]+_)", "g");
 function parseInline(text){
- const result=[];let last=0,match;INLINE.lastIndex=0;
- while((match=INLINE.exec(text))){
+ const result=[];let last=0,match;const matcher=new RegExp(INLINE.source,"g");
+ while((match=matcher.exec(text))){
   if(match.index>last)result.push({type:"text",text:text.slice(last,match.index)});
   const g=match.groups;
   if(g.code)result.push({type:"code",text:g.code.slice(1,-1)});
@@ -11,7 +11,7 @@ function parseInline(text){
   else if(g.del)result.push({type:"del",children:parseInline(g.del.slice(2,-2))});
   else if(g.em)result.push({type:"em",children:parseInline(g.em.slice(1,-1))});
   else if(g.em2)result.push({type:"em",children:parseInline(g.em2.slice(1,-1))});
-  last=INLINE.lastIndex;
+  last=matcher.lastIndex;
  }
  if(last<text.length)result.push({type:"text",text:text.slice(last)});
  return result;
