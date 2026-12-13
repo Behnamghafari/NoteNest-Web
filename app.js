@@ -4,6 +4,7 @@ import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
 import * as GoogleDrive from "./google-drive-module.js?v=google-retry-2";
 import * as SyncBatch from "./vault-sync-batch.js";
 import * as SessionVault from "./session-vault.js";
+import * as VaultLocalStore from "./vault-local-store.js";
 import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
 import { replayRemoteBatches } from "./vault-sync-replay.js";
@@ -71,15 +72,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     if(!vaultKey) throw new Error("خزانه هنوز باز نشده است.");
     const bytes=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSnapshot());
     const encryptedDocument=new TextDecoder().decode(bytes);
-    localStorage.setItem(VAULT_STORAGE_KEY,encryptedDocument);
-    if(driveAccountFingerprint) {
-      localStorage.setItem(ACCOUNT_VAULT_PREFIX+driveAccountFingerprint,encryptedDocument);
-    }
+    await storeLocalVaultDocument(encryptedDocument, driveAccountFingerprint || driveAccountBinding.getBoundFingerprint());
   }
   function persist() {
     if(!vaultKey)return;
     $("saveState").textContent="در حال رمزگذاری…";
-    saveQueue=saveQueue.then(async()=>{await writeEncryptedVault();$("saveState").textContent="رمزگذاری و ذخیره شد";state.dirty=false;})
+    saveQueue=saveQueue.then(async()=>{await writeEncryptedVault();$("saveState").textContent="رمزگذاری و ذخیره شد";state.dirty=false;scheduleAutomaticNotesSync();})
       .catch(error=>{$("saveState").textContent="خطا در ذخیره";showToast("ذخیره امن انجام نشد: "+(error?.message||"خطا"));});
     return saveQueue;
   }
@@ -159,7 +157,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   async function applyBestAvailableSnapshot(remoteEnvelope, remoteBytes, key, remoteModifiedTime = null) {
     const remoteSnapshot = await VaultCrypto.decryptSnapshotDocument(remoteBytes, key);
     let selectedSnapshot = remoteSnapshot;
-    const localCopy = localStorage.getItem(VAULT_STORAGE_KEY);
+    const localCopy = await readLocalVaultDocument(driveAccountFingerprint);
     if (localCopy) {
       try {
         const localSnapshot = await VaultCrypto.decryptSnapshotDocument(
@@ -205,7 +203,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       // remote replay have both succeeded. Failed attempts never pin an account.
       driveAccountBinding.commit();
       try {
-        await SessionVault.storeSessionVaultKey(key);
+        await SessionVault.storeSessionVaultKey(key, driveAccountFingerprint);
       } catch {
         showToast("این مرورگر امکان نگهداری نشست را نداد؛ ممکن است پس از رفرش دوباره رمز بخواهد.");
       }
@@ -224,9 +222,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
   }
   async function restoreLocalVaultSession() {
-    const localDocument = localStorage.getItem(VAULT_STORAGE_KEY);
+    const fingerprint = driveAccountBinding.getBoundFingerprint();
+    if (!fingerprint) return false;
+    driveAccountFingerprint = fingerprint;
+    const localDocument = await readLocalVaultDocument(fingerprint);
     if (!localDocument) return false;
-    const key = await SessionVault.restoreSessionVaultKey();
+    const key = await SessionVault.restoreSessionVaultKey(fingerprint);
     if (!key) return false;
     try {
       const envelope = JSON.parse(localDocument);
@@ -240,7 +241,6 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       vaultKey = key;
       passwordWrappedKey = envelope.passwordWrappedKey;
       recoveryWrappedKey = envelope.recoveryWrappedKey;
-      driveAccountFingerprint = driveAccountBinding.getBoundFingerprint();
       if(!driveAccountFingerprint) throw new Error("حساب گوگل قبلی برای این نسخه رمزگذاری‌شده مشخص نیست؛ برای جلوگیری از اختلاط حساب‌ها، نشست بازیابی نشد.");
       await seedAcknowledgedNotesCheckpoint();
       await tasksController.load();
@@ -590,7 +590,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     vaultKey?.fill(0);vaultKey=null;state.notes=[];state.folders=[];
     tasksController?.clear();
     passwordManagerController?.lock();
-    await SessionVault.clearSessionVaultKey();
+    await SessionVault.clearSessionVaultKey(driveAccountFingerprint || driveAccountBinding.getBoundFingerprint());
     document.querySelector(".app-shell").hidden=true;$("vaultGate").hidden=false;showUnlock();
     $("vaultSecret").value="";$("vaultRecoverySecret").value="";
   });
@@ -602,6 +602,37 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   const driveAccountBinding = createDriveAccountBinding(localStorage, DRIVE_ACCOUNT_KEY);
   let driveAccountFingerprint = null;
   let driveFolderId = null;
+  let automaticNotesSyncTimer = null;
+  let automaticNotesSyncRunning = null;
+  let automaticNotesSyncRequested = false;
+
+  async function readLocalVaultDocument(fingerprint = driveAccountFingerprint || driveAccountBinding.getBoundFingerprint()) {
+    if (!fingerprint) return localStorage.getItem(VAULT_STORAGE_KEY);
+    const indexedDocument = await VaultLocalStore.getEncryptedVault(fingerprint);
+    if (indexedDocument) {
+      localStorage.setItem(VAULT_STORAGE_KEY, indexedDocument);
+      localStorage.setItem(ACCOUNT_VAULT_PREFIX + fingerprint, indexedDocument);
+      return indexedDocument;
+    }
+    const legacyDocument = localStorage.getItem(ACCOUNT_VAULT_PREFIX + fingerprint) ||
+      localStorage.getItem(VAULT_STORAGE_KEY);
+    if (legacyDocument) {
+      // Migrate only ciphertext; retain the old copy until the IDB write succeeds.
+      await VaultLocalStore.putEncryptedVault(fingerprint, legacyDocument);
+      localStorage.setItem(ACCOUNT_VAULT_PREFIX + fingerprint, legacyDocument);
+      return legacyDocument;
+    }
+    return null;
+  }
+
+  async function storeLocalVaultDocument(encryptedDocument, fingerprint = driveAccountFingerprint || driveAccountBinding.getBoundFingerprint()) {
+    if (fingerprint) {
+      await VaultLocalStore.putEncryptedVault(fingerprint, encryptedDocument);
+      localStorage.setItem(ACCOUNT_VAULT_PREFIX + fingerprint, encryptedDocument);
+    }
+    // Keep a compatibility mirror during the migration; IndexedDB is authoritative.
+    localStorage.setItem(VAULT_STORAGE_KEY, encryptedDocument);
+  }
   tasksController = createTasksController({
     root:$("tasksPanel"),
     getVaultKey:()=>vaultKey,
@@ -682,6 +713,54 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       const encrypted=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSharedSyncProjection());
       await store.setMetaValue("acknowledgedSnapshot",encrypted);
     } finally { store.close(); }
+  }
+
+  async function performAutomaticNotesSync() {
+    const account = await GoogleDrive.connectGoogleDrive(
+      GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES,
+      { prompt: "", reuseSession: true, allowInteractive: false }
+    );
+    const boundFingerprint = driveAccountBinding.getBoundFingerprint();
+    if (boundFingerprint && boundFingerprint !== account.accountFingerprint) {
+      throw new Error("حساب گوگل فعال با خزانهٔ بازشده یکسان نیست؛ همگام‌سازی متوقف شد.");
+    }
+    driveAccountFingerprint = account.accountFingerprint;
+    if (!driveFolderId) {
+      const folder = await GoogleDrive.findNoteNestFolder();
+      if (!folder) throw new Error("پوشه NoteNest در Drive پیدا نشد.");
+      driveFolderId = folder.id;
+    }
+    await publishLocalNotesChanges();
+    driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
+    await applyRemoteBatches(vaultKey);
+    await writeEncryptedVault();
+    await saveAcknowledgedNotesCheckpoint();
+    setHeading();
+    render();
+    updateDriveAccountDisplay(account, "همگام شد · " + fa.format(state.notes.length) + " یادداشت");
+  }
+
+  function scheduleAutomaticNotesSync() {
+    if (!vaultKey || !driveFolderId) return;
+    automaticNotesSyncRequested = true;
+    clearTimeout(automaticNotesSyncTimer);
+    automaticNotesSyncTimer = setTimeout(() => {
+      if (automaticNotesSyncRunning) return;
+      automaticNotesSyncRunning = (async () => {
+        do {
+          automaticNotesSyncRequested = false;
+          try {
+            await performAutomaticNotesSync();
+          } catch {
+            setDriveSyncStatus("ذخیره محلی شد · همگام‌سازی در انتظار اتصال گوگل");
+            break;
+          }
+        } while (automaticNotesSyncRequested);
+      })().finally(() => {
+        automaticNotesSyncRunning = null;
+        if (automaticNotesSyncRequested) scheduleAutomaticNotesSync();
+      });
+    }, 900);
   }
   async function applyRemoteBatches(key) {
     const batchFiles = driveFiles
@@ -819,7 +898,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       passwordWrappedKey = envelope.passwordWrappedKey;
       recoveryWrappedKey = envelope.recoveryWrappedKey;
       // This is ciphertext only. The plaintext snapshot stays in memory.
-      localStorage.setItem(VAULT_STORAGE_KEY, text);
+      await storeLocalVaultDocument(text, driveAccountFingerprint);
     }
 
     driveFiles = files;
@@ -882,9 +961,15 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
         const legacyModified = localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
         if(legacyModified) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,legacyModified);
       }
-      const accountVault = localStorage.getItem(scopedVaultKey);
-      if(accountVault) localStorage.setItem(VAULT_STORAGE_KEY,accountVault);
-      else localStorage.removeItem(VAULT_STORAGE_KEY);
+      const accountVault = await VaultLocalStore.getEncryptedVault(driveAccountFingerprint) ||
+        localStorage.getItem(scopedVaultKey);
+      if(accountVault) {
+        await VaultLocalStore.putEncryptedVault(driveAccountFingerprint, accountVault);
+        localStorage.setItem(scopedVaultKey, accountVault);
+        localStorage.setItem(VAULT_STORAGE_KEY, accountVault);
+      } else {
+        localStorage.removeItem(VAULT_STORAGE_KEY);
+      }
       const accountModified = localStorage.getItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint);
       if(accountModified) localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY,accountModified);
       else localStorage.removeItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
@@ -977,7 +1062,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       pendingSnapshotDocumentText=null; driveFiles=[]; driveFolderId=null;
       driveSnapshotModifiedTime=null; driveAccountFingerprint=null; activeDriveAccount=null;
       state.notes=[]; state.folders=[]; state.activeId=null; state.folderId=null; state.filter="all"; state.activeModule="notes";
-      await SessionVault.clearSessionVaultKey();
+      await SessionVault.clearSessionVaultKey(driveAccountFingerprint || driveAccountBinding.getBoundFingerprint());
       GoogleDrive.disconnectGoogleDrive();
       driveAccountBinding.discard();
       localStorage.removeItem(DRIVE_ACCOUNT_KEY);
@@ -1004,6 +1089,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     } finally {
       button.disabled=false;
     }
+  });
+
+  window.addEventListener("online", scheduleAutomaticNotesSync);
+  window.addEventListener("focus", scheduleAutomaticNotesSync);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") scheduleAutomaticNotesSync();
   });
 
   $("refreshDrive").addEventListener("click", async () => {
