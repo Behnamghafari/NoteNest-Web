@@ -46,14 +46,22 @@ export function makeEntityRevisionKey(entityType, syncId) {
   return entityType + ":" + syncId.toLowerCase();
 }
 
+export function syncDatabaseName(namespace = "default") {
+  if (typeof namespace !== "string" || !/^[a-z0-9-]{1,128}$/i.test(namespace)) {
+    throw new TypeError("Invalid sync database namespace.");
+  }
+  return DB_NAME + "." + namespace.toLowerCase();
+}
+
 export async function openSyncStore({
   indexedDBImpl = globalThis.indexedDB,
-  cryptoImpl = globalThis.crypto
+  cryptoImpl = globalThis.crypto,
+  namespace = "default"
 } = {}) {
   if (!indexedDBImpl) throw new Error("IndexedDB is unavailable in this browser.");
   if (!cryptoImpl?.randomUUID) throw new Error("Secure UUID generation is unavailable.");
 
-  const openRequest = indexedDBImpl.open(DB_NAME, DB_VERSION);
+  const openRequest = indexedDBImpl.open(syncDatabaseName(namespace), DB_VERSION);
   openRequest.onupgradeneeded = () => {
     const db = openRequest.result;
     if (!db.objectStoreNames.contains(STORES.meta)) db.createObjectStore(STORES.meta, { keyPath: "key" });
