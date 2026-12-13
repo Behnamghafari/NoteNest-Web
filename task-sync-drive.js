@@ -81,14 +81,23 @@ export async function synchronizeTaskSnapshots({accessToken,folderId,vaultKey,de
     seen.add(parsed.deviceId);
     return {file,parsed};
   });
-  for(const {file,parsed} of parsedFiles){
-    const bytes=await driveStore.downloadEncryptedTaskSnapshot(accessToken,file.id);
-    try{
-      const remote=await decryptSnapshot(bytes,vaultKey);
-      if(remote.deviceId!==parsed.deviceId) throw new Error("Encrypted Tasks snapshot identity does not match its Drive filename.");
-      if(parsed.deviceId===deviceId) own=remote;
+  // Download a few device snapshots concurrently instead of serializing
+  // every network round trip. Promise.all preserves file order for deterministic
+  // merge tie-breaking; decrypted byte buffers are cleared immediately.
+  for(let offset=0;offset<parsedFiles.length;offset+=4){
+    const group=parsedFiles.slice(offset,offset+4);
+    const decoded=await Promise.all(group.map(async({file,parsed})=>{
+      const bytes=await driveStore.downloadEncryptedTaskSnapshot(accessToken,file.id);
+      try{
+        const remote=await decryptSnapshot(bytes,vaultKey);
+        if(remote.deviceId!==parsed.deviceId) throw new Error("Encrypted Tasks snapshot identity does not match its Drive filename.");
+        return remote;
+      }finally{bytes.fill(0);}
+    }));
+    for(const remote of decoded){
+      if(remote.deviceId===deviceId) own=remote;
       snapshots.push(remote);
-    }finally{bytes.fill(0);}
+    }
   }
   const merged=normalize(mergeSnapshots(deviceId,snapshots),deviceId,now,randomUUID);
   const uploaded=!own||!same(own.lists,merged.lists)||!same(own.tasks,merged.tasks);
