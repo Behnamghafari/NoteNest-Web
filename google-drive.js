@@ -212,7 +212,7 @@ export async function listEncryptedSyncBatches(folderId) {
 
 export async function findEncryptedSyncBatch(folderId, fileName) {
   if (typeof folderId !== "string" || !folderId ||
-      typeof fileName !== "string" || !/^notenest-sync-v1-[0-9a-f-]{36}-[1-9][0-9]*-[1-9][0-9]*\\.json$/i.test(fileName)) {
+      typeof fileName !== "string" || !/^notenest-sync-v1-[0-9a-f-]{36}-[1-9][0-9]*-[1-9][0-9]*\.json$/i.test(fileName)) {
     throw new TypeError("Invalid NoteNest sync batch lookup.");
   }
   const token = getAccessToken();
@@ -233,7 +233,7 @@ export async function downloadEncryptedSyncBatch(fileId) {
 /** Creates an immutable NoteNest batch file. Existing names are never patched. */
 export async function uploadEncryptedSyncBatch(folderId, fileName, encryptedDocument) {
   if (typeof folderId !== "string" || !folderId ||
-      typeof fileName !== "string" || !/^notenest-sync-v1-[0-9a-f-]{36}-[1-9][0-9]*-[1-9][0-9]*\\.json$/i.test(fileName) ||
+      typeof fileName !== "string" || !/^notenest-sync-v1-[0-9a-f-]{36}-[1-9][0-9]*-[1-9][0-9]*\.json$/i.test(fileName) ||
       !(encryptedDocument instanceof Uint8Array) || encryptedDocument.byteLength === 0) {
     throw new TypeError("Invalid encrypted NoteNest sync batch upload.");
   }
@@ -248,13 +248,13 @@ export async function uploadEncryptedSyncBatch(folderId, fileName, encryptedDocu
     parents: [folderId]
   });
   const body = new Blob([
-    "--" + boundary + "\\r\\n",
-    "Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n",
+    "--" + boundary + "\r\n",
+    "Content-Type: application/json; charset=UTF-8\r\n\r\n",
     metadata,
-    "\\r\\n--" + boundary + "\\r\\n",
-    "Content-Type: application/json\\r\\n\\r\\n",
+    "\r\n--" + boundary + "\r\n",
+    "Content-Type: application/json\r\n\r\n",
     encryptedDocument,
-    "\\r\\n--" + boundary + "--"
+    "\r\n--" + boundary + "--"
   ], { type: "multipart/related; boundary=" + boundary });
   const created = await readJsonResponse(await request(
     "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,parents",
