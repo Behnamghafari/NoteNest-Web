@@ -28,6 +28,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
   let saveTimer = null, toastTimer = null, editorMode = "write", isViewingNote = false;
+  const expandedFolderIds = new Set();
 
   function loadPreferences() {
     try { state.dark = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || "{}").dark === true; } catch { state.dark = false; }
@@ -338,17 +339,43 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     $("allCount").textContent = fa.format(state.notes.length);
     $("favoriteCount").textContent = fa.format(state.notes.filter(n=>n.favorite).length);
     $("folderList").replaceChildren();
-    for (const {folder,depth} of buildFolderTree(state.folders)) {
+    const folderTree=buildFolderTree(state.folders);
+    const foldersById=new Map(state.folders.map(folder=>[folder.id,folder]));
+    const childCounts=new Map();
+    for(const folder of state.folders){
+      const parentId=folder.parentSyncId??null;
+      if(parentId&&foldersById.has(parentId))childCounts.set(parentId,(childCounts.get(parentId)||0)+1);
+    }
+    for(const {folder,depth} of folderTree){
+      let visible=true,parentId=folder.parentSyncId??null,guard=0;
+      while(parentId&&guard++<=state.folders.length){
+        if(!expandedFolderIds.has(parentId)){visible=false;break;}
+        parentId=foldersById.get(parentId)?.parentSyncId??null;
+      }
+      if(!visible)continue;
+      const row=document.createElement("div");row.className="folder-row";
+      const hasChildren=(childCounts.get(folder.id)||0)>0;
+      const toggle=document.createElement("button");
+      toggle.type="button";toggle.className="folder-toggle";
+      toggle.textContent=hasChildren?(expandedFolderIds.has(folder.id)?"▾":"▸"):"";
+      toggle.disabled=!hasChildren;
+      toggle.setAttribute("aria-label",(expandedFolderIds.has(folder.id)?"بستن ":"باز کردن ")+folder.name);
+      toggle.setAttribute("aria-expanded",String(expandedFolderIds.has(folder.id)));
+      if(hasChildren)toggle.addEventListener("click",()=>{
+        if(expandedFolderIds.has(folder.id))expandedFolderIds.delete(folder.id);
+        else expandedFolderIds.add(folder.id);
+        render();
+      });
       const b=document.createElement("button");
+      b.type="button";
       b.className="folder-item"+(state.filter==="folder"&&state.folderId===folder.id?" active":"");
-      b.style.paddingRight=(12+depth*16)+"px";
       b.setAttribute("aria-level",String(depth+1));
-      const icon=document.createElement("span");icon.textContent=depth?"↳":"▱";
-      const name=document.createElement("span");name.textContent=folder.name;
+      const icon=document.createElement("span");icon.className="folder-symbol";icon.textContent="▱";
+      const name=document.createElement("span");name.className="folder-name";name.textContent=folder.name;
       const count=document.createElement("small");count.className="folder-count";count.textContent=fa.format(state.notes.filter(n=>n.folderId===folder.id).length);
       b.append(icon,name,count);
       b.addEventListener("click",()=>{state.filter="folder";state.folderId=folder.id;setHeading();render();closeSidebar();});
-      $("folderList").append(b);
+      row.append(toggle,b);$("folderList").append(row);
     }
     const notes = visibleNotes(); $("notesGrid").replaceChildren();
     $("resultCount").textContent = fa.format(notes.length) + " یادداشت";
