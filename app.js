@@ -303,7 +303,7 @@ import { createTasksController } from "./tasks-ui.js";
     });
     const notes = visibleNotes(); $("notesGrid").replaceChildren();
     $("resultCount").textContent = fa.format(notes.length) + " یادداشت";
-    $("emptyState").hidden = notes.length > 0;
+    $("emptyState").hidden = state.activeModule !== "notes" || notes.length > 0;
     notes.forEach(note => {
       const card=document.createElement("article");card.className="note-card";card.tabIndex=0;card.setAttribute("role","button");card.setAttribute("aria-label","مشاهدهٔ "+(note.title||"یادداشت بدون عنوان"));
       const title=document.createElement("h3");title.textContent=note.title||"بدون عنوان";
