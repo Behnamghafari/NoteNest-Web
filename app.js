@@ -59,7 +59,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   }
   function revealApp(){ $("vaultGate").hidden=true;document.querySelector(".app-shell").hidden=false;setHeading();render();updateDriveAccountDisplay(null,"نشست امن مرورگر"); }
   function gateError(message){$("vaultError").textContent=message;$("vaultError").hidden=false;}
-  function showSetup(){ $("vaultSetupForm").hidden=false;$("vaultUnlockForm").hidden=true;$("vaultRecoveryStep").hidden=true;$("vaultGateTitle").textContent="ساخت خزانهٔ امن";$("vaultGateDescription").textContent="رمز عبور و کلید بازیابی بساز. یادداشت‌ها روی این دستگاه رمزگذاری‌شده ذخیره می‌شوند."; }
+  function showSetup(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=true;$("vaultRecoveryStep").hidden=true;$("vaultGateTitle").textContent="خزانه آماده نیست";$("vaultGateDescription").textContent="ساخت کلید و خزانه فقط از طریق برنامهٔ اندروید NoteNest انجام می‌شود. پس از ساخت خزانه در اندروید، با همان حساب گوگل دوباره متصل شو."; }
   function showUnlock(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=false;$("vaultGateTitle").textContent="باز کردن خزانه";$("vaultGateDescription").textContent="برای دسترسی به یادداشت‌ها، رمز عبور یا کلید بازیابی را وارد کن."; }
   async function bootstrap(){
     loadPreferences();
