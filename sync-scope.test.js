@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  isFolderShared, isNoteShared,
+  isFolderShared, isNoteShared, selectSharedEntities,
   isFolderExplicitlyLocalOnly, isNoteExplicitlyLocalOnly,
   sharedParentSyncId
 } from "./sync-scope.js";
