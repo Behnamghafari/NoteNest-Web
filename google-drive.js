@@ -11,17 +11,42 @@ let tokenExpiresAt = 0;
 function loadGoogleIdentity() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
   if (scriptPromise) return scriptPromise;
+
   scriptPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[data-notenest-google-identity="true"]');
-    const script = existing || document.createElement("script");
+    // A previous failed script element can remain in the DOM. Reusing it and
+    // assigning onload after its event has fired leaves callers waiting forever.
+    document.querySelector('script[data-notenest-google-identity="true"]')?.remove();
+
+    const script = document.createElement("script");
+    let settled = false;
+    const timeoutId = setTimeout(() => {
+      finish(new Error("بارگذاری سرویس ورود گوگل بیش از حد طول کشید؛ اتصال اینترنت یا مسدودبودن سرویس Google Identity را بررسی کن."));
+    }, 15000);
+
+    function finish(error = null) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      script.onload = null;
+      script.onerror = null;
+      if (error || !window.google?.accounts?.oauth2) {
+        script.remove();
+        scriptPromise = null;
+        reject(error || new Error("سرویس ورود گوگل بارگذاری شد اما آمادهٔ اتصال نیست؛ دوباره تلاش کن."));
+        return;
+      }
+      resolve();
+    }
+
     script.src = GOOGLE_IDENTITY_SCRIPT;
     script.async = true;
     script.defer = true;
     script.dataset.notenestGoogleIdentity = "true";
-    script.onload = resolve;
-    script.onerror = () => { scriptPromise = null; reject(new Error("بارگذاری سرویس ورود گوگل ناموفق بود؛ اتصال اینترنت یا مسدودبودن سرویس Google Identity را بررسی کن.")); };
-    if (!existing) document.head.append(script);
+    script.onload = () => finish();
+    script.onerror = () => finish(new Error("بارگذاری سرویس ورود گوگل ناموفق بود؛ اتصال اینترنت یا مسدودبودن سرویس Google Identity را بررسی کن."));
+    document.head.append(script);
   });
+
   return scriptPromise;
 }
 
