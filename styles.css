@@ -154,8 +154,8 @@ body.editor-open{overflow:hidden}
 /* Folder accordion on the main Notes page: all levels share one alignment. */
 .notes-folder-browser{margin:0 0 22px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .notes-folder-heading{font-size:13px;font-weight:700;color:var(--text);margin:0 0 8px}
-.notes-folder-list{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 12px}
+.notes-folder-list{grid-template-columns:1fr;gap:4px}
 .notes-folder-list .folder-row{width:100%;min-width:0}
 .notes-folder-list .folder-row .folder-item{min-width:0}
 .notes-folder-browser[hidden]{display:none}
-@media(max-width:620px){.notes-folder-browser{padding:11px 12px;margin-bottom:16px}.notes-folder-list{grid-template-columns:1fr}}
+@media(max-width:620px){.notes-folder-browser{padding:11px 12px;margin-bottom:16px}}
