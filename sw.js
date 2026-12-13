@@ -1,4 +1,4 @@
-const CACHE = "notenest-behnam-v3";
+const CACHE = "notenest-behnam-v4";
 const CACHE_PREFIX = "notenest-behnam-";
 const ASSETS = [
   "./",
