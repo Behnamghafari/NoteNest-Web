@@ -7,7 +7,7 @@ import * as SessionVault from "./session-vault.js?v=session-vault-2";
 import * as VaultLocalStore from "./vault-local-store.js";
 import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
-import { replayRemoteBatches } from "./vault-sync-replay.js";
+import { replayRemoteBatches, selectPendingBatchFiles } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 import { createTasksController } from "./tasks-ui.js";
@@ -783,10 +783,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       }
 
       // Never download or decrypt immutable batches already acknowledged locally.
-      const pendingFiles = batchFiles.filter(entry =>
-        entry.deviceId !== localDeviceId &&
-        entry.last >= (cursors.get(entry.deviceId)?.nextSequence ?? 1)
-      );
+      const pendingFiles = selectPendingBatchFiles(batchFiles, cursors, localDeviceId);
       const batches = [];
       if (pendingFiles.length) {
         setDriveSyncStatus("دریافت " + fa.format(pendingFiles.length) +
