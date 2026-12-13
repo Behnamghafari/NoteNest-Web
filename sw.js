@@ -42,7 +42,7 @@ self.addEventListener("fetch", event => {
 
   // GitHub Pages is a static app: always revalidate same-origin HTML, JS, CSS
   // and manifest assets, while retaining an app-only offline fallback.
-  const isAppAsset = ASSET_URLS.has(request.url) || /\\.(?:js|css|html|webmanifest)$/.test(url.pathname);
+  const isAppAsset = ASSET_URLS.has(request.url) || /\.(?:js|css|html|webmanifest)$/.test(url.pathname);
   if (!isAppAsset) return;
 
   event.respondWith(
