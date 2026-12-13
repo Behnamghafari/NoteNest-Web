@@ -2,7 +2,10 @@ import { decryptSnapshot, encryptSnapshot, getOrCreateDeviceId, validateSnapshot
 import { synchronizeTaskSnapshots } from "./task-sync-drive.js";
 
 const STORAGE_PREFIX="notenest.web.tasks.encrypted.account.";
-const emptySnapshot=deviceId=>({protocolVersion:1,deviceId,createdAt:Date.now(),lists:[],tasks:[]});
+const emptySnapshot=deviceId=>({protocolVersion:1,deviceId,createdAt:Date.now(),lists:[{
+  syncId:"00000000-0000-0000-0000-000000000001",title:"کارهای من",position:0,createdAt:1,updatedAt:1,
+  deletedAt:null,revisionDeviceId:"notenest-default",revisionChangeId:"notenest-default-list-v1"
+}],tasks:[]});
 function encodeBytes(bytes){return JSON.stringify(Array.from(bytes));}
 function decodeBytes(value){
   const parsed=JSON.parse(value);
