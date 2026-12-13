@@ -1,4 +1,6 @@
 const INLINE = new RegExp("(?<code>\\x60[^\\x60]+\\x60)|(?<link>\\[[^\\]]+\\]\\([^)]+\\))|(?<strong>\\*\\*[^*]+\\*\\*)|(?<strong2>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\\*[^*]+\\*)|(?<em2>_[^_]+_)", "g");
+function splitTableRow(line){return line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(cell=>cell.trim());}
+function isTableDelimiter(line){const cells=splitTableRow(line);return cells.length>1&&cells.every(cell=>/^:?-{3,}:?$/.test(cell));}
 function parseInline(text){
  const result=[];let last=0,match;const matcher=new RegExp(INLINE.source,"g");
  while((match=matcher.exec(text))){
@@ -25,9 +27,10 @@ export function parseMarkdown(source){
   const heading=line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
   if(heading){blocks.push({type:"heading",level:heading[1].length,children:parseInline(heading[2])});i++;continue;}
   if(/^\s{0,3}((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/.test(line)){blocks.push({type:"hr"});i++;continue;}
+  if(i+1<lines.length&&line.includes("|")&&isTableDelimiter(lines[i+1])){const headers=splitTableRow(line),delimiters=splitTableRow(lines[i+1]);const alignments=delimiters.map(cell=>cell.startsWith(":")?(cell.endsWith(":")?"center":"left"):(cell.endsWith(":")?"right":"left"));i+=2;const rows=[];while(i<lines.length&&lines[i].trim()&&lines[i].includes("|")){rows.push(splitTableRow(lines[i++]).map(parseInline));}blocks.push({type:"table",headers:headers.map(parseInline),alignments,rows});continue;}
   if(/^\s*>/.test(line)){const quote=[];while(i<lines.length&&/^\s*>/.test(lines[i]))quote.push(lines[i++].replace(/^\s*>\s?/,""));blocks.push({type:"blockquote",children:parseMarkdown(quote.join("\n"))});continue;}
   const list=line.match(/^\s{0,3}([-+*]|\d+[.)])\s+(.+)$/);
-  if(list){const ordered=/^\d/.test(list[1]),items=[];while(i<lines.length){const item=lines[i].match(/^\s{0,3}([-+*]|\d+[.)])\s+(.+)$/);if(!item||/^\d/.test(item[1])!==ordered)break;items.push(parseInline(item[2]));i++;}blocks.push({type:"list",ordered,items});continue;}
+  if(list){const ordered=/^\d/.test(list[1]),items=[];while(i<lines.length){const item=lines[i].match(/^\s{0,3}([-+*]|\d+[.)])\s+(.+)$/);if(!item||/^\d/.test(item[1])!==ordered)break;const task=item[2].match(/^\[([ xX])\]\s+(.+)$/);items.push({checked:task?task[1].toLowerCase()==="x":null,tokens:parseInline(task?task[2]:item[2])});i++;}blocks.push({type:"list",ordered,items});continue;}
   const paragraph=[line.trim()];i++;while(i<lines.length&&lines[i].trim()&&!/^\s{0,3}(#{1,6}\s|>|([-+*]|\d+[.)])\s)|^\s*(`{3,}|~{3,})/.test(lines[i]))paragraph.push(lines[i++].trim());
   blocks.push({type:"paragraph",children:parseInline(paragraph.join("\n"))});
  }
@@ -50,7 +53,8 @@ function renderBlocks(blocks,root){
   else if(block.type==="paragraph"){el=document.createElement("p");appendInline(el,block.children);}
   else if(block.type==="hr")el=document.createElement("hr");
   else if(block.type==="blockquote"){el=document.createElement("blockquote");renderBlocks(block.children,el);}
-  else if(block.type==="list"){el=document.createElement(block.ordered?"ol":"ul");for(const item of block.items){const li=document.createElement("li");appendInline(li,item);el.append(li);}}
+  else if(block.type==="list"){el=document.createElement(block.ordered?"ol":"ul");for(const item of block.items){const li=document.createElement("li");if(item.checked!==null){const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.disabled=true;checkbox.checked=item.checked;checkbox.setAttribute("aria-label",item.checked?"انجام‌شده":"انجام‌نشده");li.className="markdown-task-item";li.append(checkbox);}appendInline(li,item.tokens);el.append(li);}}
+  else if(block.type==="table"){el=document.createElement("table");const thead=document.createElement("thead"),headRow=document.createElement("tr");block.headers.forEach((tokens,index)=>{const th=document.createElement("th");th.style.textAlign=block.alignments[index]||"left";appendInline(th,tokens);headRow.append(th);});thead.append(headRow);el.append(thead);const tbody=document.createElement("tbody");for(const row of block.rows){const tr=document.createElement("tr");row.forEach((tokens,index)=>{const td=document.createElement("td");td.style.textAlign=block.alignments[index]||"left";appendInline(td,tokens);tr.append(td);});tbody.append(tr);}el.append(tbody);}
   else if(block.type==="codeBlock"){el=document.createElement("section");el.className="markdown-code-block";el.dir="ltr";const header=document.createElement("div");header.className="markdown-code-header";const lang=document.createElement("span");lang.textContent=block.language||"کد";const copy=document.createElement("button");copy.type="button";copy.className="markdown-code-copy";copy.textContent="کپی کد";copy.addEventListener("click",()=>copyCode(block.text,copy));header.append(lang,copy);const pre=document.createElement("pre"),code=document.createElement("code");code.textContent=block.text;pre.append(code);el.append(header,pre);}
   root.append(el);
  }

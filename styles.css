@@ -130,3 +130,4 @@ body.dark{--bg:#1e2420;--surface:#262e29;--surface2:#303a33;--text:#edf0e9;--mut
 .markdown-preview th,.markdown-preview td{border:1px solid var(--line);padding:7px 10px;text-align:start}
 .markdown-preview th{background:var(--surface2)}
 @media(max-width:620px){.markdown-preview{font-size:13px}.markdown-code-block pre{padding:12px}.markdown-code-block pre code{font-size:11px}}
+\n.markdown-task-item{display:flex;align-items:baseline;gap:8px}.markdown-task-item input{accent-color:var(--accent);flex:0 0 auto}\n

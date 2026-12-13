@@ -415,6 +415,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-1";
     const preview=editorMode==="preview";
     $("noteContent").hidden=preview;$("markdownPreview").hidden=!preview;
     $("editorWriteMode").classList.toggle("active",!preview);$("editorPreviewMode").classList.toggle("active",preview);
+    $("editorWriteMode").setAttribute("aria-selected",String(!preview));$("editorPreviewMode").setAttribute("aria-selected",String(preview));
     if(preview)renderMarkdown($("noteContent").value,$("markdownPreview"));else $("noteContent").focus();
   }
   function closeEditor() {
