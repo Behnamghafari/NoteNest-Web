@@ -157,3 +157,40 @@ test("failed encrypted snapshot persistence does not advance the remote cursor",
   }), /storage quota/);
   assert.deepEqual(await store.getCursor("device-a"), { deviceId: "device-a", nextSequence: 1 });
 });
+
+test("partial cursor commit keeps all winning revisions durable for retry", async () => {
+  const store = fakeStore();
+  const originalCommit = store.commitRemoteBatch.bind(store);
+  let commitCount = 0;
+  store.commitRemoteBatch = async args => {
+    commitCount++;
+    if (commitCount === 2) throw new Error("simulated second cursor commit failure");
+    return originalCommit(args);
+  };
+  const firstId = "f1234567-1234-4234-8234-123456789abc";
+  const secondId = "01234567-1234-4234-8234-123456789abc";
+  const first = batch("device-a", 1, [{ ...rev("first", 10), entitySyncId: firstId }]);
+  const second = batch("device-b", 1, [{ ...rev("second", 20), entitySyncId: secondId }]);
+  const seen = [];
+  const persistState = async () => {};
+  await assert.rejects(() => replayRemoteBatches({
+    batches: [first, second], store,
+    applyChange: async change => seen.push(change.changeId),
+    persistState
+  }), /simulated second cursor commit failure/);
+
+  assert.deepEqual(await store.getCursor("device-a"), { deviceId: "device-a", nextSequence: 2 });
+  assert.deepEqual(await store.getCursor("device-b"), { deviceId: "device-b", nextSequence: 1 });
+  assert.equal((await store.getRevisionRecord("note:" + firstId))?.revision?.changeId, "first");
+  assert.equal((await store.getRevisionRecord("note:" + secondId))?.revision?.changeId, "second");
+
+  const retry = await replayRemoteBatches({
+    batches: [first, second], store,
+    applyChange: async change => seen.push(change.changeId),
+    persistState
+  });
+  assert.equal(retry.appliedChanges, 0);
+  assert.equal(retry.appliedBatches, 1);
+  assert.deepEqual(seen, ["first", "second"]);
+  assert.deepEqual(await store.getCursor("device-b"), { deviceId: "device-b", nextSequence: 2 });
+});
