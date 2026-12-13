@@ -335,10 +335,9 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     notes.sort((a,b) => sort === "title" ? a.title.localeCompare(b.title, "fa") : sort === "created" ? a.createdAt-b.createdAt : b.updatedAt-a.updatedAt);
     return notes;
   }
-  function render() {
-    $("allCount").textContent = fa.format(state.notes.length);
-    $("favoriteCount").textContent = fa.format(state.notes.filter(n=>n.favorite).length);
-    $("folderList").replaceChildren();
+  function renderFolderNavigation(container) {
+    if(!container)return;
+    container.replaceChildren();
     const folderTree=buildFolderTree(state.folders);
     const foldersById=new Map(state.folders.map(folder=>[folder.id,folder]));
     const childCounts=new Map();
@@ -375,8 +374,14 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       const count=document.createElement("small");count.className="folder-count";count.textContent=fa.format(state.notes.filter(n=>n.folderId===folder.id).length);
       b.append(icon,name,count);
       b.addEventListener("click",()=>{state.filter="folder";state.folderId=folder.id;setHeading();render();closeSidebar();});
-      row.append(toggle,b);$("folderList").append(row);
+      row.append(toggle,b);container.append(row);
     }
+  }
+  function render() {
+    $("allCount").textContent = fa.format(state.notes.length);
+    $("favoriteCount").textContent = fa.format(state.notes.filter(n=>n.favorite).length);
+    renderFolderNavigation($("folderList"));
+    renderFolderNavigation($("notesFolderList"));
     const notes = visibleNotes(); $("notesGrid").replaceChildren();
     $("resultCount").textContent = fa.format(notes.length) + " یادداشت";
     $("emptyState").hidden = state.activeModule !== "notes" || notes.length > 0;
@@ -410,6 +415,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   function setActiveModule(module) {
     state.activeModule=module==="tasks"?"tasks":module==="passwords"?"passwords":"notes";
     const notes=state.activeModule==="notes";
+    $("notesFolderBrowser").hidden=!notes;
     $("notesToolbar").hidden=!notes;
     $("notesGrid").hidden=!notes;
     $("emptyState").hidden=!notes||state.notes.length>0;
