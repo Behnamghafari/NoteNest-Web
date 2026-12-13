@@ -732,9 +732,13 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
     await publishLocalNotesChanges();
     driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
-    await applyRemoteBatches(vaultKey);
-    await writeEncryptedVault();
-    await saveAcknowledgedNotesCheckpoint();
+    const replaySummary = await applyRemoteBatches(vaultKey);
+    // replayRemoteBatches already persists the encrypted snapshot when it
+    // applies changes. Do not encrypt and checkpoint the full vault again
+    // during an unchanged poll.
+    if (replaySummary.appliedChanges) {
+      await saveAcknowledgedNotesCheckpoint();
+    }
     setHeading();
     render();
     updateDriveAccountDisplay(account, "همگام شد · " + fa.format(state.notes.length) + " یادداشت");
@@ -920,10 +924,18 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
 
     driveFiles = files;
+    const remoteSnapshotChanged = Boolean(
+      !savedModifiedTime || !remoteModifiedTime || savedModifiedTime !== remoteModifiedTime
+    );
     driveSnapshotModifiedTime = remoteModifiedTime;
     const summary = await applyRemoteBatches(vaultKey);
-    await writeEncryptedVault();
-    await saveAcknowledgedNotesCheckpoint();
+    // Replay persists when it actually applies remote batches. A changed
+    // vault-v1 snapshot also needs a local encrypted checkpoint; otherwise an
+    // unchanged refresh should not re-encrypt the entire vault twice.
+    if (remoteSnapshotChanged || summary.appliedChanges) {
+      await writeEncryptedVault();
+      await saveAcknowledgedNotesCheckpoint();
+    }
     let taskSyncSummary=null;
     try { taskSyncSummary=await tasksController.sync(); }
     catch(error) { $("taskSyncStatus").textContent="همگام‌سازی کارها ناموفق · نسخه محلی حفظ شد"; showToast("یادداشت‌ها همگام شدند، اما همگام‌سازی کارها انجام نشد: "+(error?.message||"خطا")); }
