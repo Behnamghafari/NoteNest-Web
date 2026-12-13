@@ -52,6 +52,15 @@ async function withStore(mode, action) {
  * vault key. The record is scoped to the authenticated Google account and
  * survives browser restarts; no raw vault key is written to storage.
  */
+async function clearLegacySessionRecord() {
+  const legacyId = sessionStorage.getItem(LEGACY_SESSION_ID_KEY);
+  if (legacyId) {
+    try { await withStore("readwrite", store => store.delete(legacyId)); } catch {}
+  }
+  sessionStorage.removeItem(LEGACY_ENCRYPTED_KEY_KEY);
+  sessionStorage.removeItem(LEGACY_SESSION_ID_KEY);
+}
+
 export async function storeSessionVaultKey(rawKey, accountFingerprint) {
   const fingerprint = requireFingerprint(accountFingerprint);
   if (!(rawKey instanceof Uint8Array) || rawKey.byteLength !== 32) {
@@ -72,14 +81,48 @@ export async function storeSessionVaultKey(rawKey, accountFingerprint) {
     ciphertext: Array.from(ciphertext),
     updatedAt: Date.now()
   }, "account:" + fingerprint));
-  sessionStorage.removeItem(LEGACY_ENCRYPTED_KEY_KEY);
-  sessionStorage.removeItem(LEGACY_SESSION_ID_KEY);
+  await clearLegacySessionRecord();
+}
+
+async function restoreLegacySessionVaultKey(fingerprint) {
+  const encoded = sessionStorage.getItem(LEGACY_ENCRYPTED_KEY_KEY);
+  const legacyId = sessionStorage.getItem(LEGACY_SESSION_ID_KEY);
+  if (!encoded || !legacyId) return null;
+  try {
+    const legacy = JSON.parse(encoded);
+    if (legacy.sessionId !== legacyId || !Array.isArray(legacy.nonce) ||
+        legacy.nonce.length !== 12 || !Array.isArray(legacy.ciphertext) ||
+        legacy.ciphertext.length < 16) {
+      await clearLegacySessionRecord();
+      return null;
+    }
+    const wrappingKey = await withStore("readonly", store => store.get(legacyId));
+    if (!wrappingKey) {
+      await clearLegacySessionRecord();
+      return null;
+    }
+    const raw = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: new Uint8Array(legacy.nonce), tagLength: 128 },
+      wrappingKey, new Uint8Array(legacy.ciphertext)
+    );
+    const key = new Uint8Array(raw);
+    if (key.byteLength !== 32) {
+      key.fill(0);
+      await clearLegacySessionRecord();
+      return null;
+    }
+    await storeSessionVaultKey(key, fingerprint);
+    return key;
+  } catch {
+    await clearLegacySessionRecord();
+    return null;
+  }
 }
 
 export async function restoreSessionVaultKey(accountFingerprint) {
   const fingerprint = requireFingerprint(accountFingerprint);
   const record = await withStore("readonly", store => store.get("account:" + fingerprint));
-  if (!record) return null;
+  if (!record) return restoreLegacySessionVaultKey(fingerprint);
   if (record.version !== 2 || record.accountFingerprint !== fingerprint ||
       !record.wrappingKey || !Array.isArray(record.nonce) || record.nonce.length !== 12 ||
       !Array.isArray(record.ciphertext) || record.ciphertext.length < 16) {
@@ -110,6 +153,5 @@ export async function clearSessionVaultKey(accountFingerprint) {
     const fingerprint = requireFingerprint(accountFingerprint);
     await withStore("readwrite", store => store.delete("account:" + fingerprint));
   }
-  sessionStorage.removeItem(LEGACY_ENCRYPTED_KEY_KEY);
-  sessionStorage.removeItem(LEGACY_SESSION_ID_KEY);
+  await clearLegacySessionRecord();
 }
