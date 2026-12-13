@@ -1,8 +1,8 @@
 name: Deploy NoteNest Web to GitHub Pages
 
 on:
-  push:
-    branches: [main]
+  # Automatic production + preview deployment is handled by pages-preview.yml.
+  # Keep this legacy root-only workflow manual to avoid competing Pages deploys.
   workflow_dispatch:
 
 permissions:
