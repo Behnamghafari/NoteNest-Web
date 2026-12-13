@@ -72,7 +72,7 @@ test("publishes in sequence order and removes only acknowledged batches", async 
     deviceId, encryptedDocument: new Uint8Array([1]), createdAt: 50 });
   const calls = [];
   const results = await publishPendingOutbox({
-    store, folderId: "folder", vaultKey: key,
+    store, folderId: "folder", vaultKey: key, getAccessToken: () => "test-active-token",
     decode: async () => batch,
     driveStore: {
       async findEncryptedSyncBatch(token, folder, name) { calls.push(["find", folder, name]); return []; },
@@ -97,7 +97,7 @@ test("keeps the outbox entry when Drive publication fails", async () => {
   store.rows.push({ firstSequence: 1, lastSequence: 1, batchId: batch.batchId,
     deviceId, encryptedDocument: new Uint8Array([1]), createdAt: 50 });
   await assert.rejects(() => publishPendingOutbox({
-    store, folderId: "folder", vaultKey: key, decode: async () => batch,
+    store, folderId: "folder", vaultKey: key, getAccessToken: () => "test-active-token", decode: async () => batch,
     driveStore: { async findEncryptedSyncBatch() { throw new Error("offline"); } }
   }), /offline/);
   assert.equal(store.rows.length, 1);
@@ -113,4 +113,12 @@ test("rolls back a reserved sequence range when encryption fails", async () => {
   const next = await store.reserveOutboxSequences(1);
   assert.deepEqual(next, { firstSequence: 1, lastSequence: 1 });
   assert.equal(store.rows.length, 0);
+});
+
+test("refuses publication when no active Google session provider is supplied", async () => {
+  const store = makeStore();
+  await assert.rejects(() => publishPendingOutbox({
+    store, folderId: "folder", vaultKey: key,
+    driveStore: {}
+  }), /dependencies are incomplete/);
 });
