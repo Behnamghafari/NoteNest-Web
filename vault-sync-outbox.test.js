@@ -107,7 +107,7 @@ test("rolls back a reserved sequence range when encryption fails", async () => {
   const store = makeStore();
   await assert.rejects(() => prepareEncryptedOutboxBatch({
     store, deviceId, changes: [change], vaultKey: key, now: 50,
-    randomUUID: (() => { const values = [ids[0], ids[1]]; let index = 0; return () => values[index++]; })(),
+    randomUUID: (() => { const values = ["123e4567-e89b-42d3-a456-426614174020", "123e4567-e89b-42d3-a456-426614174021"]; let index = 0; return () => values[index++]; })(),
     encode: async () => { throw new Error("crypto failed"); }
   }), /crypto failed/);
   const next = await store.reserveOutboxSequences(1);
