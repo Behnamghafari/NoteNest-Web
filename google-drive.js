@@ -191,7 +191,6 @@ export async function downloadEncryptedFile(fileId) {
   return request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, token).then(r => r.arrayBuffer());
 }
 
- { return getAccessToken(); }
 export async function listEncryptedSyncBatches(folderId) {
   if (typeof folderId !== "string" || !folderId) throw new TypeError("NoteNest folder ID is required.");
   const token = getAccessToken();
@@ -269,4 +268,4 @@ export async function uploadEncryptedSyncBatch(folderId, fileName, encryptedDocu
   return created;
 }
 
-export function getReadOnlyAccessToken()
+export function getReadOnlyAccessToken() { return getAccessToken(); }
