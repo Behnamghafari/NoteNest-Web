@@ -31,7 +31,7 @@ body.dark{--bg:#1e2420;--surface:#262e29;--surface2:#303a33;--text:#edf0e9;--mut
 
 
 /* Google Drive connection status and manual refresh */
-.drive-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+.drive-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
 .drive-account{display:flex;align-items:center;gap:10px;min-width:0}
 .drive-account-dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#79a879;box-shadow:0 0 0 3px #79a87920}
 .drive-account-copy{display:grid;gap:3px;min-width:0}
