@@ -59,9 +59,19 @@ export function mergePasswordManagerSnapshots(localSnapshot,remoteSnapshot,{now=
   });
 }
 
+function stableJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(key =>
+      JSON.stringify(key) + ":" + stableJson(value[key])
+    ).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
 function sameRecords(left, right) {
   if (!left || !right) return false;
-  const canonical = records => JSON.stringify([...records]
+  const canonical = records => stableJson([...records]
     .sort((a, b) => a.syncId.localeCompare(b.syncId)));
   return canonical(left.folders) === canonical(right.folders) &&
     canonical(left.entries) === canonical(right.entries);
