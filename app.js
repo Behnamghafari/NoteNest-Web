@@ -283,13 +283,8 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
           .filter(name => name.startsWith("notenest-web-"))
           .map(name => caches.delete(name)));
       }
-      if ("serviceWorker" in navigator) {
-        const appScope = new URL("./", location.href).href;
-        const registrations = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(registrations
-          .filter(registration => registration.scope.startsWith(appScope))
-          .map(registration => registration.unregister()));
-      }
+      // Keep the app's active service worker: it revalidates app assets
+      // from the network and repopulates only this app's cache after reload.
       showToast("کش برنامه پاک شد؛ صفحه دوباره بارگذاری می‌شود.");
       setTimeout(() => location.reload(), 500);
     } catch (error) {
