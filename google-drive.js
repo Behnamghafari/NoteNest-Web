@@ -5,6 +5,7 @@ const FOLDER_MIME = "application/vnd.google-apps.folder";
 let scriptPromise;
 let tokenClient;
 let activeToken = null;
+let activeScopes = [];
 let tokenExpiresAt = 0;
 
 function loadGoogleIdentity() {
@@ -74,7 +75,7 @@ async function request(url, token, options = {}) {
 
 const SESSION_TOKEN_KEY = "notenest.web.drive-token.v1";
 
-function restoreSessionToken() {
+function restoreSessionToken(requiredScopes = []) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(SESSION_TOKEN_KEY) || "null");
     if (!saved || typeof saved.accessToken !== "string" ||
@@ -82,7 +83,13 @@ function restoreSessionToken() {
       sessionStorage.removeItem(SESSION_TOKEN_KEY);
       return false;
     }
+    const savedScopes = Array.isArray(saved.scopes) ? saved.scopes : [];
+    if (requiredScopes.some(scope => !savedScopes.includes(scope))) {
+      clearSessionToken();
+      return "scope-upgrade-required";
+    }
     activeToken = saved.accessToken;
+    activeScopes = savedScopes;
     tokenExpiresAt = saved.expiresAt;
     return true;
   } catch {
@@ -94,6 +101,7 @@ function restoreSessionToken() {
 function clearSessionToken() {
   sessionStorage.removeItem(SESSION_TOKEN_KEY);
   activeToken = null;
+  activeScopes = [];
   tokenExpiresAt = 0;
 }
 
@@ -106,7 +114,16 @@ export async function connectGoogleDrive(clientId, scopes, {
     throw new Error("شناسه OAuth وب معتبر نیست. Client ID را در drive-config.js تنظیم کن.");
   }
   await loadGoogleIdentity();
-  if (reuseSession && restoreSessionToken()) {
+  const requestedScopes = String(scopes || "").split(/\s+/).filter(Boolean);
+  const requiredDriveScope = "https://www.googleapis.com/auth/drive.file";
+  if (!requestedScopes.includes(requiredDriveScope)) {
+    throw new Error("مجوز درخواستی باید دقیقاً شامل دسترسی محدود drive.file باشد.");
+  }
+  let requireConsent = false;
+  if (reuseSession) {
+    const restored = restoreSessionToken([requiredDriveScope]);
+    if (restored === "scope-upgrade-required") requireConsent = true;
+    if (restored === true) {
     try {
       const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
       if (user.email_verified === true && typeof user.email === "string") {
@@ -129,12 +146,19 @@ export async function connectGoogleDrive(clientId, scopes, {
       scope: scopes,
       callback: async response => {
         if (response.error) return reject(new Error(response.error_description || response.error));
+        const grantedScopes = String(response.scope || "").split(/\s+/).filter(Boolean);
+        if (!grantedScopes.includes(requiredDriveScope)) {
+          clearSessionToken();
+          return reject(new Error("گوگل دسترسی محدود Drive را تأیید نکرد. اتصال را دوباره انجام بده و مجوز فایل‌های NoteNest را بپذیر."));
+        }
         activeToken = response.access_token;
+        activeScopes = grantedScopes;
         tokenExpiresAt = Date.now() + Math.max(0, Number(response.expires_in || 0) - 60) * 1000;
         try {
           sessionStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify({
             accessToken: activeToken,
-            expiresAt: tokenExpiresAt
+            expiresAt: tokenExpiresAt,
+            scopes: activeScopes
           }));
         } catch {}
         try {
@@ -147,7 +171,7 @@ export async function connectGoogleDrive(clientId, scopes, {
       },
       error_callback: error => reject(new Error(error.message || "ورود گوگل لغو شد."))
     });
-    tokenClient.requestAccessToken({ prompt });
+    tokenClient.requestAccessToken({ prompt: requireConsent ? "consent" : prompt });
   });
 }
 
