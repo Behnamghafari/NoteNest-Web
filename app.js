@@ -31,7 +31,7 @@ import { selectSharedEntities } from "./sync-scope.js";
   function toSnapshot() {
     return { schemaVersion: 1, exportedAt: Date.now(),
       folders: state.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt, syncOverride:f.syncOverride ?? null })),
-      notes: state.notes.map(noteToSnapshot) };
+      notes: state.notes.map(note => ({ ...noteToSnapshot(note), syncOverride: note.syncOverride ?? null })) };
   }
   function toSharedSyncProjection() {
     const selected = selectSharedEntities(state.folders, state.notes);
