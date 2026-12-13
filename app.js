@@ -35,11 +35,15 @@ import { selectSharedEntities } from "./sync-scope.js";
   }
   function toSharedSyncProjection() {
     const selected = selectSharedEntities(state.folders, state.notes);
-    return {
+    const snapshot = {
+      schemaVersion: 1,
+      exportedAt: Date.now(),
       folders: selected.folders.map(folder => ({ syncId: folder.id, name: folder.name,
         parentSyncId: folder.parentSyncId ?? null, createdAt: folder.createdAt, updatedAt: folder.updatedAt })),
       notes: selected.notes.map(noteToSnapshot)
     };
+    VaultCrypto.validateSnapshot(snapshot);
+    return snapshot;
   }
   function applySnapshot(s) {
     state.folders=s.folders.map(f=>({id:f.syncId,name:f.name,parentSyncId:f.parentSyncId??null,createdAt:f.createdAt,updatedAt:f.updatedAt,syncOverride:Object.prototype.hasOwnProperty.call(f,"syncOverride")?f.syncOverride:true}));
