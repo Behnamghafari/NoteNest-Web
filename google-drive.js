@@ -325,3 +325,61 @@ export function createEncryptedSyncDriveStore() {
     }
   });
 }
+
+
+const TASK_SNAPSHOT_PREFIX = "notenest-task-state-v1-";
+function escapeDriveQueryValue(value) { return value.replace(/\\\\/g, "\\\\\\\\").replace(/'/g, "\\\\'"); }
+
+export async function listEncryptedTaskSnapshots(folderId) {
+  if(typeof folderId!=="string"||!folderId||folderId==="root") throw new TypeError("NoteNest folder ID is required.");
+  const token=getAccessToken(), q="'"+escapeDriveQueryValue(folderId)+"' in parents and name contains '"+TASK_SNAPSHOT_PREFIX+"' and trashed = false";
+  const files=[]; let pageToken="";
+  do {
+    const suffix=pageToken?"&pageToken="+encodeURIComponent(pageToken):"";
+    const page=await readJsonResponse(await request(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&spaces=drive&fields=nextPageToken,files(id,name,modifiedTime)&pageSize=1000${suffix}`,token),"فهرست Snapshotهای Tasks");
+    files.push(...(page.files||[])); pageToken=page.nextPageToken||"";
+  } while(pageToken);
+  return files.filter(file=>file.name?.startsWith(TASK_SNAPSHOT_PREFIX)).sort((a,b)=>a.name.localeCompare(b.name));
+}
+
+export async function findEncryptedTaskSnapshot(folderId,fileName) {
+  if(typeof folderId!=="string"||!folderId||folderId==="root"||typeof fileName!=="string"||
+    !/^notenest-task-state-v1-[A-Za-z0-9._-]{1,128}\\.json$/.test(fileName)) throw new TypeError("Invalid Tasks snapshot lookup.");
+  const token=getAccessToken(), q="'"+escapeDriveQueryValue(folderId)+"' in parents and name = '"+escapeDriveQueryValue(fileName)+"' and trashed = false";
+  const result=await readJsonResponse(await request(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&spaces=drive&fields=files(id,name,modifiedTime)&pageSize=100`,token),"بررسی Snapshot دستگاه Tasks");
+  return result.files||[];
+}
+
+export async function downloadEncryptedTaskSnapshot(fileId) { return downloadEncryptedFile(fileId); }
+
+/** Updates only the current device's own snapshot, matching Android's Drive store. */
+export async function uploadEncryptedTaskSnapshot(folderId,fileName,encryptedSnapshot) {
+  if(typeof folderId!=="string"||!folderId||folderId==="root"||
+    typeof fileName!=="string"||!/^notenest-task-state-v1-[A-Za-z0-9._-]{1,128}\\.json$/.test(fileName)||
+    !(encryptedSnapshot instanceof Uint8Array)||!encryptedSnapshot.byteLength) throw new TypeError("Invalid encrypted Tasks snapshot upload.");
+  const existing=await findEncryptedTaskSnapshot(folderId,fileName);
+  if(existing.length>1) throw new Error("Multiple Tasks snapshots use the same device filename.");
+  const token=getAccessToken(), boundary="notenest-tasks-"+crypto.randomUUID();
+  const metadata={name:fileName};
+  let method="POST",url="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,parents";
+  if(existing.length===1){method="PATCH";url=`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existing[0].id)}?uploadType=multipart&fields=id,name,modifiedTime,parents`;}
+  else{metadata.mimeType="application/json";metadata.parents=[folderId];}
+  const body=new Blob([
+    "--"+boundary+"\\r\\n","Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n",JSON.stringify(metadata),
+    "\\r\\n--"+boundary+"\\r\\n","Content-Type: application/json\\r\\n\\r\\n",encryptedSnapshot,"\\r\\n--"+boundary+"--"
+  ],{type:"multipart/related; boundary="+boundary});
+  const result=await readJsonResponse(await request(url,token,{method,headers:{"Content-Type":"multipart/related; boundary="+boundary},body}),"ذخیره Snapshot رمزگذاری‌شده Tasks");
+  if(result.name!==fileName||typeof result.id!=="string"||!result.id) throw new Error("Google Drive did not confirm the expected Tasks snapshot.");
+  if(existing.length===0&&(!Array.isArray(result.parents)||!result.parents.includes(folderId))) throw new Error("Google Drive did not confirm the Tasks snapshot parent folder.");
+  if(existing.length===1&&result.id!==existing[0].id) throw new Error("Google Drive updated an unexpected Tasks snapshot file.");
+  return result;
+}
+
+export function createTaskSnapshotDriveStore() {
+  function requireActiveToken(token){if(typeof token!=="string"||!token||token!==getAccessToken())throw new Error("Google Drive session changed or expired; refusing Tasks sync operation.");}
+  return Object.freeze({
+    async listEncryptedTaskSnapshots(token,folderId){requireActiveToken(token);return listEncryptedTaskSnapshots(folderId);},
+    async downloadEncryptedTaskSnapshot(token,fileId){requireActiveToken(token);return downloadEncryptedTaskSnapshot(fileId);},
+    async uploadEncryptedTaskSnapshot(token,folderId,fileName,bytes){requireActiveToken(token);return uploadEncryptedTaskSnapshot(folderId,fileName,bytes);}
+  });
+}
