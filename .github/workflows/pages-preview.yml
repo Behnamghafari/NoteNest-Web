@@ -44,6 +44,7 @@ jobs:
         run: |
           node --check app.js
           node --check google-drive.js
+          node --check google-drive-module.js
           node --check task-sync.js
           node --check task-sync-drive.js
           node --check tasks-ui.js
