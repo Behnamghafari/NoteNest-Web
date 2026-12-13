@@ -199,13 +199,13 @@ test("large shared diffs split into ordered batches with intermediate checkpoint
     store,deviceId,previousSnapshot:{schemaVersion:1,exportedAt:1,folders:[],notes:[]},
     currentSnapshot:{schemaVersion:1,exportedAt:2,folders:[],notes},vaultKey:key,now:50,
     randomUUID:()=>uuidFor(idIndex++),
-    encryptCheckpoint:async snapshot=>{checkpointCount++;return new Uint8Array([snapshot.notes.length]);},
+    encryptCheckpoint:async snapshot=>{checkpointCount++;return new TextEncoder().encode(String(snapshot.notes.length));},
     encode:async()=>new Uint8Array([9])
   });
   assert.equal(result.status,"queued");
   assert.equal(result.changes,501);
   assert.equal(result.batches.length,2);
   assert.deepEqual(store.rows.map(row=>[row.firstSequence,row.lastSequence]),[[1,500],[501,501]]);
-  assert.deepEqual(store.rows.map(row=>row.checkpointAfter[0]),[500,501]);
+  assert.deepEqual(store.rows.map(row=>new TextDecoder().decode(row.checkpointAfter)),["500","501"]);
   assert.equal(checkpointCount,2);
 });
