@@ -14,6 +14,10 @@ const makeStore = () => {
       return { firstSequence, lastSequence: next - 1 };
     },
     async enqueueOutboxBatch(row) { rows.push(row); },
+    async rollbackOutboxSequences({ firstSequence, lastSequence }) {
+      if (next !== lastSequence + 1 || rows.some(row => row.firstSequence >= firstSequence)) return false;
+      next = firstSequence; return true;
+    },
     async listOutboxBatches() { return [...rows].sort((a,b)=>a.firstSequence-b.firstSequence); },
     async removeOutboxBatch(first, id) {
       const index = rows.findIndex(row => row.firstSequence === first && row.batchId === id);
@@ -97,4 +101,16 @@ test("keeps the outbox entry when Drive publication fails", async () => {
     driveStore: { async findEncryptedSyncBatch() { throw new Error("offline"); } }
   }), /offline/);
   assert.equal(store.rows.length, 1);
+});
+
+test("rolls back a reserved sequence range when encryption fails", async () => {
+  const store = makeStore();
+  await assert.rejects(() => prepareEncryptedOutboxBatch({
+    store, deviceId, changes: [change], vaultKey: key, now: 50,
+    randomUUID: () => ids[0],
+    encode: async () => { throw new Error("crypto failed"); }
+  }), /crypto failed/);
+  const next = await store.reserveOutboxSequences(1);
+  assert.deepEqual(next, { firstSequence: 1, lastSequence: 1 });
+  assert.equal(store.rows.length, 0);
 });
