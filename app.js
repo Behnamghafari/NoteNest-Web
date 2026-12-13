@@ -209,6 +209,9 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
       vaultKey = key;
       passwordWrappedKey = envelope.passwordWrappedKey;
       recoveryWrappedKey = envelope.recoveryWrappedKey;
+      driveAccountFingerprint = driveAccountBinding.getBoundFingerprint();
+      if(!driveAccountFingerprint) throw new Error("حساب گوگل قبلی برای این نسخه رمزگذاری‌شده مشخص نیست؛ برای جلوگیری از اختلاط حساب‌ها، نشست بازیابی نشد.");
+      await seedAcknowledgedNotesCheckpoint();
       readOnlyMode = false;
       revealApp();
       return true;
