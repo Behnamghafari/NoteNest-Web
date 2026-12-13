@@ -115,7 +115,8 @@ test("replay applies folders from later device batches before dependent notes", 
   assert.equal(result.appliedChanges, 2);
   assert.equal(saves, 1);
 });
-\ntest("replay rejects sequence gaps and overlaps", async () => {
+
+test("replay rejects sequence gaps and overlaps", async () => {
   await assert.rejects(() => replayRemoteBatches({
     batches: [batch("device-a", 2, [rev("change-2", 20)])],
     store: fakeStore(), applyChange: async () => {}, persistState: async () => {}
