@@ -93,3 +93,13 @@ test("shared export excludes private records and detaches shared children from p
   assert.equal(sourceFolders.find(folder => folder.id === "shared-under-private").parentSyncId, "private-root");
   assert.equal(sourceNotes.find(note => note.id === "explicit-shared-note").folderId, "private-root");
 });
+
+
+test("shared folder projection orders parents before children", () => {
+  const unordered = [
+    { id: "child", parentSyncId: "parent", syncOverride: null, name: "child" },
+    { id: "parent", parentSyncId: null, syncOverride: true, name: "parent" }
+  ];
+  const selected = selectSharedEntities(unordered, []);
+  assert.deepEqual(selected.folders.map(folder => folder.id), ["parent", "child"]);
+});
