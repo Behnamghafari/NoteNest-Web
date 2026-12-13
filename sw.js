@@ -8,6 +8,7 @@ const ASSETS = [
   "./vault-crypto.js",
   "./drive-config.js",
   "./google-drive.js",
+  "./google-drive-module.js",
   "./session-vault.js",
   "./drive-account-binding.js",
   "./vault-sync-batch.js",
