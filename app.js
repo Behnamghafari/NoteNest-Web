@@ -946,8 +946,10 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     // Replay persists when it actually applies remote batches. A changed
     // vault-v1 snapshot also needs a local encrypted checkpoint; otherwise an
     // unchanged refresh should not re-encrypt the entire vault twice.
-    if (remoteSnapshotChanged || summary.appliedChanges) {
+    if (remoteSnapshotChanged && !summary.appliedChanges) {
       await writeEncryptedVault();
+    }
+    if (remoteSnapshotChanged || summary.appliedChanges) {
       await saveAcknowledgedNotesCheckpoint();
     }
     finishStage("persistNotes");
