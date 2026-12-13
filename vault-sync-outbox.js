@@ -18,7 +18,7 @@ function requireUuid(value, label) {
  */
 export async function prepareEncryptedOutboxBatch({
   store, deviceId, changes, vaultKey, now = Date.now(),
-  randomUUID = () => crypto.randomUUID(), encode = encodeSyncBatch
+  randomUUID = () => crypto.randomUUID(), encode = encodeSyncBatch, checkpointAfter = null
 }) {
   if (!store || typeof store.reserveOutboxSequences !== "function" ||
       typeof store.enqueueOutboxBatch !== "function") throw new TypeError("A durable sync store is required.");
@@ -51,7 +51,7 @@ export async function prepareEncryptedOutboxBatch({
     const encryptedDocument = await encode(batch, vaultKey);
     await store.enqueueOutboxBatch({
       firstSequence: batch.firstSequence, lastSequence: batch.lastSequence,
-      batchId, deviceId: canonicalDeviceId, encryptedDocument, createdAt: now
+      batchId, deviceId: canonicalDeviceId, encryptedDocument, checkpointAfter, createdAt: now
     });
     return { batch, encryptedDocument };
   } catch (error) {
@@ -96,6 +96,12 @@ export async function publishPendingOutbox({
       decodeSyncBatch: document => decode(document, vaultKey),
       driveStore
     });
+    if (entry.checkpointAfter) {
+      if (typeof store.setMetaValue !== "function") {
+        throw new Error("The sync store cannot persist an acknowledged encrypted checkpoint.");
+      }
+      await store.setMetaValue("acknowledgedSnapshot", entry.checkpointAfter);
+    }
     const removed = await store.removeOutboxBatch(entry.firstSequence, entry.batchId);
     if (!removed) throw new Error("Drive publication succeeded but the matching outbox entry could not be acknowledged.");
     results.push({ ...result, batchId: entry.batchId, firstSequence: entry.firstSequence });
@@ -106,7 +112,7 @@ export async function publishPendingOutbox({
 /** Build and encrypt one batch directly from acknowledged/current shared snapshots. */
 export async function prepareSnapshotOutboxBatch({
   store, deviceId, previousSnapshot, currentSnapshot, vaultKey,
-  now = Date.now(), randomUUID = () => crypto.randomUUID(), encode = encodeSyncBatch
+  now = Date.now(), randomUUID = () => crypto.randomUUID(), encode = encodeSyncBatch, checkpointAfter = null
 }) {
   const changes = buildSnapshotChanges(previousSnapshot, currentSnapshot, { now, randomUUID });
   if (changes.length === 0) return { status: "unchanged", changes: 0, batch: null };
@@ -114,7 +120,60 @@ export async function prepareSnapshotOutboxBatch({
     throw new RangeError("Shared snapshot has more than 500 changes; split it into ordered batches before enqueueing.");
   }
   const prepared = await prepareEncryptedOutboxBatch({
-    store, deviceId, changes, vaultKey, now, randomUUID, encode
+    store, deviceId, changes, vaultKey, now, randomUUID, encode, checkpointAfter
   });
   return { status: "queued", changes: changes.length, ...prepared };
+}
+
+
+function applyChangeToSnapshot(snapshot, change) {
+  const collection = change.entityType === "folder" ? snapshot.folders :
+    change.entityType === "note" ? snapshot.notes : null;
+  if (!collection) throw new TypeError("Unsupported entity type in checkpoint changes.");
+  if (change.operation === "upsert") {
+    if (!change.payload || change.payload.syncId !== change.entitySyncId) {
+      throw new TypeError("Checkpoint upsert payload identity mismatch.");
+    }
+    const index = collection.findIndex(item => item.syncId === change.entitySyncId);
+    if (index < 0) collection.push(structuredClone(change.payload));
+    else collection[index] = structuredClone(change.payload);
+  } else if (change.operation === "delete") {
+    const index = collection.findIndex(item => item.syncId === change.entitySyncId);
+    if (index >= 0) collection.splice(index, 1);
+  } else {
+    throw new TypeError("Unsupported checkpoint operation.");
+  }
+}
+
+/** Splits large diffs into ordered <=500-change batches with encrypted per-batch checkpoints. */
+export async function prepareSnapshotOutboxBatches({
+  store, deviceId, previousSnapshot, currentSnapshot, vaultKey, encryptCheckpoint,
+  now = Date.now(), randomUUID = () => crypto.randomUUID(), encode = encodeSyncBatch
+}) {
+  if (typeof encryptCheckpoint !== "function") throw new TypeError("An encrypted checkpoint factory is required.");
+  const changes = buildSnapshotChanges(previousSnapshot, currentSnapshot, { now, randomUUID });
+  if (!changes.length) return { status: "unchanged", changes: 0, batches: [] };
+  const working = {
+    ...previousSnapshot, exportedAt: now,
+    folders: (previousSnapshot.folders || []).map(item => ({ ...item })),
+    notes: (previousSnapshot.notes || []).map(item => ({ ...item }))
+  };
+  const prepared = [];
+  for (let offset = 0; offset < changes.length; offset += MAX_CHANGES_PER_BATCH) {
+    const chunk = changes.slice(offset, offset + MAX_CHANGES_PER_BATCH);
+    for (const change of chunk) applyChangeToSnapshot(working, change);
+    working.exportedAt = now;
+    const checkpointAfter = await encryptCheckpoint({
+      ...working,
+      folders: working.folders.map(item => ({ ...item })),
+      notes: working.notes.map(item => ({ ...item }))
+    });
+    if (!(checkpointAfter instanceof Uint8Array) || checkpointAfter.byteLength === 0) {
+      throw new TypeError("Checkpoint factory must return an encrypted Uint8Array.");
+    }
+    prepared.push(await prepareEncryptedOutboxBatch({
+      store, deviceId, changes: chunk, vaultKey, now, randomUUID, encode, checkpointAfter
+    }));
+  }
+  return { status: "queued", changes: changes.length, batches: prepared };
 }
