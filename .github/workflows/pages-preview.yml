@@ -60,6 +60,10 @@ jobs:
           rsync -a --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' production/ dist/
           rsync -a --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' preview/ dist/preview/
           sed -i '/<head>/a\  <meta name="robots" content="noindex,nofollow">' dist/preview/index.html
+          mkdir -p dist/behnam
+          rsync -a --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' preview/ dist/behnam/
+          sed -i '/<head>/a\  <meta name="robots" content="noindex,nofollow">' dist/behnam/index.html
+          sed -i 's/notenest-preview-v10/notenest-behnam-v1/g; s/notenest-preview-/notenest-behnam-/g' dist/behnam/sw.js
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
