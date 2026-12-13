@@ -9,6 +9,7 @@ import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
 import { replayRemoteBatches } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
+import { createTasksController } from "./tasks-ui.js";
 
 (() => {
   "use strict";
@@ -18,9 +19,9 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
   const PREFS_STORAGE_KEY = "notenest.web.prefs.v1";
   const DRIVE_ACCOUNT_INFO_KEY = "notenest.web.drive-account-info.v1";
   const DRIVE_SNAPSHOT_MODIFIED_KEY = "notenest.web.drive-snapshot-modified.v1";
-  const state = { notes: [], folders: [], filter: "all", folderId: null, activeId: null, dirty: false, dark: false };
+  const state = { notes: [], folders: [], filter: "all", activeModule: "notes", folderId: null, activeId: null, dirty: false, dark: false };
   let vaultKey = null, passwordWrappedKey = null, recoveryWrappedKey = null, saveQueue = Promise.resolve();
-  let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [];
+  let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [], tasksController = null;
   let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
   let saveTimer = null, toastTimer = null;
@@ -174,6 +175,7 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
       // unlocked view even when Google OAuth needs to be renewed.
       await writeEncryptedVault();
       await seedAcknowledgedNotesCheckpoint();
+      await tasksController.load();
       if (driveSnapshotModifiedTime) {
         localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, driveSnapshotModifiedTime);
         if(driveAccountFingerprint) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,driveSnapshotModifiedTime);
@@ -220,6 +222,7 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
       driveAccountFingerprint = driveAccountBinding.getBoundFingerprint();
       if(!driveAccountFingerprint) throw new Error("حساب گوگل قبلی برای این نسخه رمزگذاری‌شده مشخص نیست؛ برای جلوگیری از اختلاط حساب‌ها، نشست بازیابی نشد.");
       await seedAcknowledgedNotesCheckpoint();
+      await tasksController.load();
       readOnlyMode = false;
       revealApp();
       return true;
@@ -314,10 +317,28 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
     });
   }
   function setHeading() {
+    if(state.activeModule==="tasks"){
+      $("pageTitle").textContent="کارها";
+      $("pageSubtitle").textContent="فهرست‌ها و کارها بین دستگاه‌ها همگام می‌شوند.";
+      document.querySelectorAll("[data-filter]").forEach(b=>b.classList.remove("active"));
+      document.querySelectorAll("[data-module]").forEach(b=>b.classList.toggle("active",b.dataset.module==="tasks"));
+      return;
+    }
     const folder=state.folders.find(f=>f.id===state.folderId);
     $("pageTitle").textContent=state.filter==="favorite"?"علاقه‌مندی‌ها":state.filter==="folder"?(folder?.name||"پوشه"):"همه یادداشت‌ها";
     $("pageSubtitle").textContent=state.filter==="favorite"?"یادداشت‌هایی که نشان‌دار کرده‌ای.":"فکرهایت را اینجا نگه دار.";
     document.querySelectorAll("[data-filter]").forEach(b=>b.classList.toggle("active",b.dataset.filter===state.filter));
+    document.querySelectorAll("[data-module]").forEach(b=>b.classList.toggle("active",b.dataset.module==="notes"));
+  }
+  function setActiveModule(module) {
+    state.activeModule=module==="tasks"?"tasks":"notes";
+    const notes=state.activeModule==="notes";
+    $("notesToolbar").hidden=!notes;
+    $("notesGrid").hidden=!notes;
+    $("emptyState").hidden=!notes||state.notes.length>0;
+    $("tasksPanel").hidden=notes;
+    setHeading();
+    if(notes)render();else tasksController?.render();
   }
   function renderFolderOptions(selected="") {
     const select=$("noteFolder");select.replaceChildren();
@@ -370,7 +391,8 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
     askDialog("حذف یادداشت","آیا از حذف این یادداشت مطمئنی؟");
   }
   function closeSidebar(){$("sidebar").classList.remove("open");}
-  document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{state.filter=b.dataset.filter;state.folderId=null;setHeading();render();closeSidebar();}));
+  document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{state.activeModule="notes";state.filter=b.dataset.filter;state.folderId=null;setActiveModule("notes");closeSidebar();}));
+  document.querySelectorAll("[data-module]").forEach(b=>b.addEventListener("click",()=>{setActiveModule(b.dataset.module);closeSidebar();}));
   ["newNote","topNewNote","emptyNewNote"].forEach(idName=>$(idName).addEventListener("click",()=>{if(!readOnlyMode)openEditor();}));
   $("addFolder").addEventListener("click",addFolder);
   $("actionForm").addEventListener("submit",e=>{
@@ -447,6 +469,7 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
     await saveQueue;
     readOnlyMode=true;
     vaultKey?.fill(0);vaultKey=null;state.notes=[];state.folders=[];
+    tasksController?.clear();
     await SessionVault.clearSessionVaultKey();
     document.querySelector(".app-shell").hidden=true;$("vaultGate").hidden=false;showUnlock();
     $("vaultSecret").value="";$("vaultRecoverySecret").value="";
@@ -459,6 +482,13 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
   const driveAccountBinding = createDriveAccountBinding(localStorage, DRIVE_ACCOUNT_KEY);
   let driveAccountFingerprint = null;
   let driveFolderId = null;
+  tasksController = createTasksController({
+    root:$("tasksPanel"),
+    getVaultKey:()=>vaultKey,
+    getFolderId:()=>driveFolderId,
+    getAccountFingerprint:()=>driveAccountFingerprint,
+    googleDrive:GoogleDrive
+  });
   function syncNamespaceForAccount(fingerprint) {
     if(!fingerprint) return "unbound";
     let legacyOwner=localStorage.getItem(LEGACY_SYNC_OWNER_KEY);
@@ -670,6 +700,9 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
     const summary = await applyRemoteBatches(vaultKey);
     await writeEncryptedVault();
     await saveAcknowledgedNotesCheckpoint();
+    let taskSyncSummary=null;
+    try { taskSyncSummary=await tasksController.sync(); }
+    catch(error) { $("taskSyncStatus").textContent="همگام‌سازی کارها ناموفق · نسخه محلی حفظ شد"; showToast("یادداشت‌ها همگام شدند، اما همگام‌سازی کارها انجام نشد: "+(error?.message||"خطا")); }
     // Refresh the visible list after remote batches update the in-memory state.
     setHeading();
     render();
@@ -682,7 +715,8 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
     updateDriveAccountDisplay(account,
       "همگام شد · " + fa.format(state.notes.length) + " یادداشت · " +
       fa.format(files.filter(file => file.name.startsWith("notenest-sync-v1-")).length) + " بسته · " +
-      fa.format(outboxSummary.changes) + " تغییر ارسالی");
+      fa.format(outboxSummary.changes) + " تغییر ارسالی" +
+      (taskSyncSummary ? " · " + fa.format(taskSyncSummary.remoteDevices) + " دستگاه Tasks" : ""));
     if (!quiet) {
       showToast("همگام‌سازی انجام شد؛ " + fa.format(outboxSummary.changes) +
         " تغییر ارسال و " + fa.format(summary.appliedChanges) + " تغییر دریافت شد.");
@@ -805,6 +839,7 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
       }
       clearTimeout(saveTimer);
       readOnlyMode=true;
+      tasksController?.clear();
       vaultKey?.fill(0); vaultKey=null;
       passwordWrappedKey=null; recoveryWrappedKey=null; pendingSetup=null;
       pendingSnapshotDocumentText=null; driveFiles=[]; driveFolderId=null;
