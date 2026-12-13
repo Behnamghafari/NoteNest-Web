@@ -74,6 +74,7 @@ async function request(url, token, options = {}) {
 }
 
 const SESSION_TOKEN_KEY = "notenest.web.drive-token.v1";
+const SCOPE_UPGRADE_REQUIRED_KEY = "notenest.web.drive-scope-upgrade-required.v1";
 
 function restoreSessionToken(requiredScopes = []) {
   try {
@@ -85,6 +86,7 @@ function restoreSessionToken(requiredScopes = []) {
     }
     const savedScopes = Array.isArray(saved.scopes) ? saved.scopes : [];
     if (requiredScopes.some(scope => !savedScopes.includes(scope))) {
+      sessionStorage.setItem(SCOPE_UPGRADE_REQUIRED_KEY, "true");
       clearSessionToken();
       return "scope-upgrade-required";
     }
@@ -119,7 +121,7 @@ export async function connectGoogleDrive(clientId, scopes, {
   if (!requestedScopes.includes(requiredDriveScope)) {
     throw new Error("مجوز درخواستی باید دقیقاً شامل دسترسی محدود drive.file باشد.");
   }
-  let requireConsent = false;
+  let requireConsent = sessionStorage.getItem(SCOPE_UPGRADE_REQUIRED_KEY) === "true";
   if (reuseSession) {
     const restored = restoreSessionToken([requiredDriveScope]);
     if (restored === "scope-upgrade-required") requireConsent = true;
@@ -157,6 +159,7 @@ export async function connectGoogleDrive(clientId, scopes, {
         }
         activeToken = response.access_token;
         activeScopes = grantedScopes;
+        sessionStorage.removeItem(SCOPE_UPGRADE_REQUIRED_KEY);
         tokenExpiresAt = Date.now() + Math.max(0, Number(response.expires_in || 0) - 60) * 1000;
         try {
           sessionStorage.setItem(SESSION_TOKEN_KEY, JSON.stringify({
