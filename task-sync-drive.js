@@ -74,11 +74,14 @@ export async function synchronizeTaskSnapshots({accessToken,folderId,vaultKey,de
   const files=await driveStore.listEncryptedTaskSnapshots(accessToken,folderId);
   if(!Array.isArray(files)) throw new TypeError("Drive returned an invalid Tasks file list.");
   const seen=new Set(),snapshots=[localSnapshot];let own=null;
-  for(const file of files){
+  const parsedFiles=files.map(file=>{
     const parsed=parseTaskSnapshotFileName(file?.name);
     if(!parsed||typeof file.id!=="string"||!file.id) throw new Error("Google Drive returned an unexpected Tasks snapshot file.");
     if(seen.has(parsed.deviceId)) throw new Error("Google Drive contains duplicate Tasks snapshots for one device.");
     seen.add(parsed.deviceId);
+    return {file,parsed};
+  });
+  for(const {file,parsed} of parsedFiles){
     const bytes=await driveStore.downloadEncryptedTaskSnapshot(accessToken,file.id);
     try{
       const remote=await decryptSnapshot(bytes,vaultKey);
