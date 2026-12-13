@@ -1,6 +1,8 @@
 name: Validate NoteNest Web
 
 on:
+  push:
+    branches: [feat/web-cross-device-sync]
   pull_request:
     branches: [main]
   workflow_dispatch:
