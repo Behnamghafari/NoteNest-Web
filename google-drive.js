@@ -191,5 +191,82 @@ export async function downloadEncryptedFile(fileId) {
   return request(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, token).then(r => r.arrayBuffer());
 }
 
+ { return getAccessToken(); }
+export async function listEncryptedSyncBatches(folderId) {
+  if (typeof folderId !== "string" || !folderId) throw new TypeError("NoteNest folder ID is required.");
+  const token = getAccessToken();
+  const q = "'" + folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'") +
+    "' in parents and name contains 'notenest-sync-v1-' and trashed = false";
+  const files = [];
+  let pageToken = "";
+  do {
+    const suffix = pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : "";
+    const page = await readJsonResponse(await request(
+      `${DRIVE_API}/files?q=${encodeURIComponent(q)}&spaces=drive&fields=nextPageToken,files(id,name,modifiedTime)&pageSize=1000${suffix}`,
+      token
+    ), "فهرست بسته‌های همگام‌سازی NoteNest");
+    files.push(...(page.files || []));
+    pageToken = page.nextPageToken || "";
+  } while (pageToken);
+  return files.filter(file => file.name?.startsWith("notenest-sync-v1-")).sort((a, b) => a.name.localeCompare(b.name));
+}
 
-export function getReadOnlyAccessToken() { return getAccessToken(); }
+export async function findEncryptedSyncBatch(folderId, fileName) {
+  if (typeof folderId !== "string" || !folderId ||
+      typeof fileName !== "string" || !/^notenest-sync-v1-[0-9a-f-]{36}-[1-9][0-9]*-[1-9][0-9]*\\.json$/i.test(fileName)) {
+    throw new TypeError("Invalid NoteNest sync batch lookup.");
+  }
+  const token = getAccessToken();
+  const escapedName = fileName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const escapedFolder = folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const q = "'" + escapedFolder + "' in parents and name = '" + escapedName + "' and trashed = false";
+  const result = await readJsonResponse(await request(
+    `${DRIVE_API}/files?q=${encodeURIComponent(q)}&spaces=drive&fields=files(id,name,modifiedTime)&pageSize=100`,
+    token
+  ), "بررسی وجود بسته همگام‌سازی");
+  return result.files || [];
+}
+
+export async function downloadEncryptedSyncBatch(fileId) {
+  return downloadEncryptedFile(fileId);
+}
+
+/** Creates an immutable NoteNest batch file. Existing names are never patched. */
+export async function uploadEncryptedSyncBatch(folderId, fileName, encryptedDocument) {
+  if (typeof folderId !== "string" || !folderId ||
+      typeof fileName !== "string" || !/^notenest-sync-v1-[0-9a-f-]{36}-[1-9][0-9]*-[1-9][0-9]*\\.json$/i.test(fileName) ||
+      !(encryptedDocument instanceof Uint8Array) || encryptedDocument.byteLength === 0) {
+    throw new TypeError("Invalid encrypted NoteNest sync batch upload.");
+  }
+  const existing = await findEncryptedSyncBatch(folderId, fileName);
+  if (existing.length) throw new Error("A NoteNest sync batch with this filename already exists; refusing to overwrite it.");
+
+  const token = getAccessToken();
+  const boundary = "notenest-" + crypto.randomUUID();
+  const metadata = JSON.stringify({
+    name: fileName,
+    mimeType: "application/json",
+    parents: [folderId]
+  });
+  const body = new Blob([
+    "--" + boundary + "\\r\\n",
+    "Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n",
+    metadata,
+    "\\r\\n--" + boundary + "\\r\\n",
+    "Content-Type: application/json\\r\\n\\r\\n",
+    encryptedDocument,
+    "\\r\\n--" + boundary + "--"
+  ], { type: "multipart/related; boundary=" + boundary });
+  const created = await readJsonResponse(await request(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,parents",
+    token,
+    { method: "POST", headers: { "Content-Type": "multipart/related; boundary=" + boundary }, body }
+  ), "آپلود بسته همگام‌سازی NoteNest");
+  if (created.name !== fileName || typeof created.id !== "string" ||
+      !Array.isArray(created.parents) || !created.parents.includes(folderId)) {
+    throw new Error("Google Drive did not confirm the expected NoteNest batch file and parent folder.");
+  }
+  return created;
+}
+
+export function getReadOnlyAccessToken()
