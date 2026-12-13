@@ -164,6 +164,75 @@
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js"></script>
+  <script>
+    (() => {
+      "use strict";
+      const appVersion = "preview-20261213-1522";
+      const loadApp = () => {
+        if (document.querySelector('script[data-notenest-app]')) return;
+        const script = document.createElement("script");
+        script.type = "module";
+        script.src = "./app.js?v=" + appVersion;
+        script.dataset.notenestApp = "true";
+        script.onerror = () => {
+          const message = document.createElement("p");
+          message.setAttribute("role", "alert");
+          message.style.cssText = "margin:24px;padding:16px;text-align:center;color:#b42318";
+          message.textContent = "بارگذاری برنامه ناموفق بود. صفحه را دوباره بارگذاری کن.";
+          document.body.append(message);
+        };
+        document.body.append(script);
+      };
+
+      if (!("serviceWorker" in navigator) || location.protocol !== "https:") {
+        loadApp();
+        return;
+      }
+
+      const expectedWorker = new URL("./sw.js", location.href).href;
+      const isPreviewController = () =>
+        Boolean(navigator.serviceWorker.controller &&
+          navigator.serviceWorker.controller.scriptURL === expectedWorker);
+
+      if (isPreviewController()) {
+        loadApp();
+        return;
+      }
+
+      let finished = false;
+      const finish = () => {
+        if (finished || !isPreviewController()) return;
+        finished = true;
+        navigator.serviceWorker.removeEventListener("controllerchange", finish);
+        loadApp();
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", finish);
+
+      navigator.serviceWorker.register("./sw.js", {
+        scope: "./",
+        updateViaCache: "none"
+      }).then(registration => {
+        if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
+        return registration.update().catch(() => undefined);
+      }).then(() => {
+        if (isPreviewController()) finish();
+      }).catch(() => {
+        // Do not block the app if service-worker registration is unavailable.
+        if (!finished) {
+          finished = true;
+          navigator.serviceWorker.removeEventListener("controllerchange", finish);
+          loadApp();
+        }
+      });
+
+      window.setTimeout(() => {
+        if (finished) return;
+        finished = true;
+        navigator.serviceWorker.removeEventListener("controllerchange", finish);
+        // A cache-busted entry point avoids reusing an old app.js response.
+        loadApp();
+      }, 10000);
+    })();
+  </script>
 </body>
 </html>
