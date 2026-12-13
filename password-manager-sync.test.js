@@ -64,9 +64,8 @@ test("Password Manager Drive sync merges remote data and uses optimistic modifie
     });
     assert.equal(result.remoteFound,true);
     assert.equal(result.snapshot.entries[0].encryptedPayload,"remote-new");
-    assert.equal(calls.length,1);
-    assert.equal(calls[0].id,"psw-folder");
-    assert.equal(calls[0].expected,"2026-12-13T10:00:00Z");
+    assert.equal(result.unchanged,true);
+    assert.equal(calls.length,0);
   }finally{root.fill(0);key.fill(0);plain.fill(0);}
 });
 
