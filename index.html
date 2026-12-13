@@ -214,7 +214,7 @@
       }).then(registration => {
         if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
         return registration.update().catch(() => undefined);
-      }).then(() => {
+      }).then(() => navigator.serviceWorker.ready).then(() => {
         if (isPreviewController()) finish();
       }).catch(() => {
         // Do not block the app if service-worker registration is unavailable.
