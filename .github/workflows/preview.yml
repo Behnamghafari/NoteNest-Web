@@ -1,0 +1,56 @@
+name: Build NoteNest Web Preview
+
+on:
+  push:
+    branches:
+      - feat/web-cross-device-sync
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax checks
+        run: |
+          node --check app.js
+          node --check drive-account-binding.js
+          node --check sw.js
+          node --check vault-crypto.js
+          node --check vault-snapshot-mapper.js
+          node --check vault-sync-store.js
+          node --check vault-sync-replay.js
+          node --check drive-config.js
+          node --check google-drive.js
+          node --check google-drive-module.js
+          node --check session-vault.js
+          node --check vault-sync-batch.js
+          node --check task-sync.js
+          node --check task-sync-drive.js
+          node --check tasks-ui.js
+          node --check password-manager-crypto.js
+          node --check password-manager-records.js
+          node --check password-manager-sync.js
+          node --check password-manager-ui.js
+          node --check sync-scope.js
+      - name: Automated tests
+        run: |
+          node --test *.test.js
+      - name: Package isolated preview
+        run: |
+          tar --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' -czf "$RUNNER_TEMP/notenest-web-preview.tar.gz" -C "$GITHUB_WORKSPACE" .
+      - name: Upload preview artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: notenest-web-preview
+          path: ${{ runner.temp }}/notenest-web-preview.tar.gz
+          if-no-files-found: error
+          retention-days: 7

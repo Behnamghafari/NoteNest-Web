@@ -1,0 +1,78 @@
+name: Deploy NoteNest Web Preview to GitHub Pages
+
+on:
+  push:
+    branches:
+      - feat/web-cross-device-sync
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout current production site
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/web-cross-device-sync
+          path: preview
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate preview
+        working-directory: preview
+        run: |
+          node --check app.js
+          node --check google-drive.js
+          node --check google-drive-module.js
+          node --check task-sync.js
+          node --check task-sync-drive.js
+          node --check tasks-ui.js
+          node --check password-manager-crypto.js
+          node --check password-manager-records.js
+          node --check password-manager-sync.js
+          node --check password-manager-ui.js
+          node --test *.test.js
+
+      - name: Assemble production root and isolated preview path
+        run: |
+          mkdir -p dist/preview
+          rsync -a --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' production/ dist/
+          rsync -a --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' preview/ dist/preview/
+          sed -i '/<head>/a\  <meta name="robots" content="noindex,nofollow">' dist/preview/index.html
+          mkdir -p dist/behnam
+          rsync -a --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' preview/ dist/behnam/
+          sed -i '/<head>/a\  <meta name="robots" content="noindex,nofollow">' dist/behnam/index.html
+          sed -i 's/notenest-preview-v10/notenest-behnam-v1/g; s/notenest-preview-/notenest-behnam-/g' dist/behnam/sw.js
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload combined Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy preview alongside production
+        id: deployment
+        uses: actions/deploy-pages@v4
