@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareEncryptedOutboxBatch, publishPendingOutbox } from "./vault-sync-outbox.js";
+import { prepareEncryptedOutboxBatch, prepareSnapshotOutboxBatch, publishPendingOutbox } from "./vault-sync-outbox.js";
 
 const deviceId = "123e4567-e89b-42d3-a456-426614174000";
 const key = new Uint8Array(32);
@@ -121,4 +121,42 @@ test("refuses publication when no active Google session provider is supplied", a
     store, folderId: "folder", vaultKey: key,
     driveStore: {}
   }), /dependencies are incomplete/);
+});
+
+test("builds and encrypts a batch from shared snapshot differences", async () => {
+  const store = makeStore();
+  const previous = { folders: [], notes: [] };
+  const current = { folders: [], notes: [{
+    syncId: change.entitySyncId, title: "Shared", content: "Body",
+    folderSyncId: null, isFavorite: false, createdAt: 10, updatedAt: 20
+  }] };
+  const generated = [
+    "123e4567-e89b-42d3-a456-426614174030",
+    "123e4567-e89b-42d3-a456-426614174031"
+  ];
+  let encoded;
+  const result = await prepareSnapshotOutboxBatch({
+    store, deviceId, previousSnapshot: previous, currentSnapshot: current,
+    vaultKey: key, now: 50,
+    randomUUID: (() => { let i=0; return () => generated[i++]; })(),
+    encode: async (batch, passedKey) => {
+      encoded = batch; assert.equal(passedKey, key); return new Uint8Array([5,4,3]);
+    }
+  });
+  assert.equal(result.status, "queued");
+  assert.equal(result.changes, 1);
+  assert.equal(encoded.changes[0].entitySyncId, change.entitySyncId);
+  assert.equal(encoded.changes[0].revision.deviceId, deviceId);
+  assert.equal(store.rows.length, 1);
+});
+
+test("does not reserve sequences when shared snapshots are unchanged", async () => {
+  const store = makeStore();
+  const snapshot = { folders: [], notes: [] };
+  const result = await prepareSnapshotOutboxBatch({
+    store, deviceId, previousSnapshot: snapshot, currentSnapshot: snapshot,
+    vaultKey: key
+  });
+  assert.equal(result.status, "unchanged");
+  assert.equal(store.rows.length, 0);
 });
