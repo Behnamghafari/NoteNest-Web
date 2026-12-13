@@ -154,6 +154,7 @@ function validateSnapshot(snapshot) {
   for (const folder of snapshot.folders) {
     if (!folder || !uuid.test(folder.syncId) || folderMap.has(folder.syncId) ||
         typeof folder.name !== "string" || !folder.name.trim() ||
+        (folder.syncOverride !== undefined && folder.syncOverride !== null && typeof folder.syncOverride !== "boolean") ||
         !Number.isSafeInteger(folder.createdAt) || folder.createdAt < 0 ||
         !Number.isSafeInteger(folder.updatedAt) || folder.updatedAt < 0 ||
         (folder.parentSyncId != null && typeof folder.parentSyncId !== "string")) {
@@ -179,6 +180,7 @@ function validateSnapshot(snapshot) {
     if (!note || !uuid.test(note.syncId) || noteIds.has(note.syncId) ||
         typeof note.title !== "string" || typeof note.content !== "string" ||
         typeof note.isFavorite !== "boolean" ||
+        (note.syncOverride !== undefined && note.syncOverride !== null && typeof note.syncOverride !== "boolean") ||
         !Number.isSafeInteger(note.createdAt) || note.createdAt < 0 ||
         !Number.isSafeInteger(note.updatedAt) || note.updatedAt < 0 ||
         (note.folderSyncId != null && !folderMap.has(note.folderSyncId))) {
