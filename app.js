@@ -12,7 +12,7 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
 import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
-import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-1";
+import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
 
 (() => {
   "use strict";
