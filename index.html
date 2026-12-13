@@ -141,16 +141,17 @@
   <div class="editor-backdrop" id="editorBackdrop" hidden>
     <section class="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
       <header class="editor-header">
-        <button class="icon-button subtle" id="closeEditor" aria-label="بستن">×</button>
+        <button class="icon-button subtle" id="closeEditor" aria-label="بازگشت به فهرست یادداشت‌ها">×</button>
         <div class="save-state" id="saveState">ذخیره‌شده</div>
+        <button class="drive-refresh" id="editNote" type="button" hidden>ویرایش</button>
         <div class="editor-actions"><button class="icon-button subtle" id="favoriteNote" aria-label="علاقه‌مندی">☆</button><button class="danger-button" id="deleteNote">حذف</button></div>
       </header>
       <div class="editor-body">
         <div class="editor-meta"><span id="editorFolderLabel">بدون پوشه</span><select id="noteFolder" aria-label="انتقال به پوشه"><option value="">بدون پوشه</option></select></div>
         <label class="sr-only" for="noteTitle">عنوان یادداشت</label>
-        <input id="noteTitle" class="title-input" placeholder="عنوان یادداشت..." maxlength="180">
+        <input id="noteTitle" class="title-input" aria-label="عنوان یادداشت" placeholder="عنوان یادداشت..." maxlength="180">
         <label class="sr-only" for="noteContent">متن یادداشت</label>
-        <div class="editor-mode-switch" role="tablist" aria-label="حالت یادداشت"><button type="button" id="editorWriteMode" class="active" role="tab" aria-selected="true">ویرایش</button><button type="button" id="editorPreviewMode" role="tab" aria-selected="false">پیش‌نمایش</button></div>
+        <div class="editor-mode-switch" id="editor-mode-switch" role="tablist" aria-label="حالت یادداشت"><button type="button" id="editorWriteMode" class="active" role="tab" aria-selected="true">ویرایش</button><button type="button" id="editorPreviewMode" role="tab" aria-selected="false">پیش‌نمایش</button></div>
         <textarea id="noteContent" class="content-input" placeholder="از اینجا بنویس..."></textarea>
         <article id="markdownPreview" class="markdown-preview" hidden aria-label="پیش‌نمایش یادداشت"></article>
         <footer class="editor-footer"><span>متن فارسی و English در کنار هم</span><span id="wordCount">۰ کلمه</span></footer>
