@@ -383,3 +383,89 @@ export function createTaskSnapshotDriveStore() {
     async uploadEncryptedTaskSnapshot(token,folderId,fileName,bytes){requireActiveToken(token);return uploadEncryptedTaskSnapshot(folderId,fileName,bytes);}
   });
 }
+
+
+const PASSWORD_MANAGER_FOLDER="PSW";
+const PASSWORD_MANAGER_FILE="password-manager-v1.json";
+const PASSWORD_MANAGER_MAX_BYTES=32*1024*1024;
+
+export async function ensurePasswordManagerFolder(noteNestFolderId) {
+  if(typeof noteNestFolderId!=="string"||!noteNestFolderId||noteNestFolderId==="root") throw new TypeError("NoteNest folder ID is required.");
+  const token=getAccessToken();
+  const q="'"+escapeDriveQueryValue(noteNestFolderId)+"' in parents and name = '"+PASSWORD_MANAGER_FOLDER+"' and mimeType = '"+FOLDER_MIME+"' and trashed = false";
+  const found=await readJsonResponse(await request(DRIVE_API+"/files?q="+encodeURIComponent(q)+"&spaces=drive&fields=files(id,name,mimeType,parents)&pageSize=20",token),"پیدا کردن پوشه گاوصندوق");
+  const folders=found.files||[];
+  if(folders.length>1) throw new Error("چند پوشه PSW در NoteNest پیدا شد؛ برای جلوگیری از انتخاب مسیر اشتباه، همگام‌سازی متوقف شد.");
+  if(folders.length===1) return folders[0].id;
+  const metadata={name:PASSWORD_MANAGER_FOLDER,mimeType:FOLDER_MIME,parents:[noteNestFolderId]};
+  const created=await readJsonResponse(await request(DRIVE_API+"/files?fields=id,name,mimeType,parents",token,{
+    method:"POST",headers:{"Content-Type":"application/json; charset=utf-8"},body:JSON.stringify(metadata)
+  }),"ساخت پوشه گاوصندوق");
+  if(created.name!==PASSWORD_MANAGER_FOLDER||created.mimeType!==FOLDER_MIME||
+    !Array.isArray(created.parents)||!created.parents.includes(noteNestFolderId))
+    throw new Error("Google Drive نتوانست پوشه PSW را در مسیر اختصاصی NoteNest تأیید کند.");
+  return created.id;
+}
+
+export async function findPasswordManagerSnapshot(passwordManagerFolderId) {
+  if(typeof passwordManagerFolderId!=="string"||!passwordManagerFolderId||passwordManagerFolderId==="root")
+    throw new TypeError("Password Manager folder ID is required.");
+  const token=getAccessToken();
+  const q="'"+escapeDriveQueryValue(passwordManagerFolderId)+"' in parents and name = '"+PASSWORD_MANAGER_FILE+"' and trashed = false";
+  const found=await readJsonResponse(await request(DRIVE_API+"/files?q="+encodeURIComponent(q)+"&spaces=drive&fields=files(id,name,modifiedTime,parents)&pageSize=10",token),"پیدا کردن فایل گاوصندوق");
+  const files=found.files||[];
+  if(files.length>1) throw new Error("چند فایل اصلی گاوصندوق پیدا شد؛ برای جلوگیری از بازنویسی داده‌ها، همگام‌سازی متوقف شد.");
+  return files[0]||null;
+}
+
+export async function downloadPasswordManagerSnapshot(fileId) { return downloadEncryptedFile(fileId); }
+
+export async function uploadPasswordManagerSnapshot(passwordManagerFolderId,encryptedSnapshot,expectedModifiedTime=null) {
+  if(typeof passwordManagerFolderId!=="string"||!passwordManagerFolderId||passwordManagerFolderId==="root"||
+    !(encryptedSnapshot instanceof Uint8Array)||encryptedSnapshot.length<1||encryptedSnapshot.length>PASSWORD_MANAGER_MAX_BYTES)
+    throw new TypeError("Invalid encrypted Password Manager snapshot.");
+  const existing=await findPasswordManagerSnapshot(passwordManagerFolderId);
+  if(!existing){
+    if(expectedModifiedTime!==null) throw new Error("Remote Password Manager snapshot disappeared; refusing to overwrite or recreate it.");
+  }else{
+    if(!expectedModifiedTime||expectedModifiedTime!==existing.modifiedTime)
+      throw new Error("Remote Password Manager data changed since the last download. Sync again before uploading.");
+  }
+  const token=getAccessToken();
+  if(existing){
+    const backupName="password-manager-backup-"+Date.now()+".json";
+    const copied=await readJsonResponse(await request(DRIVE_API+"/files/"+encodeURIComponent(existing.id)+"/copy?fields=id,name,parents",token,{
+      method:"POST",headers:{"Content-Type":"application/json; charset=utf-8"},
+      body:JSON.stringify({name:backupName,parents:[passwordManagerFolderId]})
+    }),"پشتیبان‌گیری از فایل گاوصندوق");
+    if(typeof copied.id!=="string"||!copied.id||!Array.isArray(copied.parents)||!copied.parents.includes(passwordManagerFolderId))
+      throw new Error("پشتیبان فایل گاوصندوق در پوشه اختصاصی تأیید نشد؛ فایل اصلی بدون تغییر باقی ماند.");
+  }
+  const boundary="notenest-psw-"+crypto.randomUUID();
+  const metadata=existing?{name:PASSWORD_MANAGER_FILE}:{name:PASSWORD_MANAGER_FILE,mimeType:"application/json",parents:[passwordManagerFolderId]};
+  const body=new Blob([
+    "--"+boundary+"\r\n","Content-Type: application/json; charset=UTF-8\r\n\r\n",JSON.stringify(metadata),
+    "\r\n--"+boundary+"\r\n","Content-Type: application/json\r\n\r\n",encryptedSnapshot,"\r\n--"+boundary+"--"
+  ],{type:"multipart/related; boundary="+boundary});
+  const method=existing?"PATCH":"POST";
+  const url=existing
+    ?"https://www.googleapis.com/upload/drive/v3/files/"+encodeURIComponent(existing.id)+"?uploadType=multipart&fields=id,name,modifiedTime,parents"
+    :"https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,parents";
+  const uploaded=await readJsonResponse(await request(url,token,{method,headers:{"Content-Type":"multipart/related; boundary="+boundary},body}),"ذخیره گاوصندوق رمزگذاری‌شده");
+  if(uploaded.name!==PASSWORD_MANAGER_FILE||typeof uploaded.id!=="string"||!uploaded.id)
+    throw new Error("Google Drive did not confirm the Password Manager snapshot.");
+  if(existing&&uploaded.id!==existing.id) throw new Error("Google Drive returned an unexpected Password Manager file ID.");
+  if(!Array.isArray(uploaded.parents)||!uploaded.parents.includes(passwordManagerFolderId))
+    throw new Error("Google Drive did not confirm the Password Manager folder parent.");
+  return uploaded;
+}
+
+export function createPasswordManagerDriveStore() {
+  function requireActiveToken(token){if(typeof token!=="string"||!token||token!==getAccessToken())throw new Error("Google Drive session changed or expired; refusing Password Manager sync operation.");}
+  return Object.freeze({
+    async ensurePasswordManagerFolder(token,noteNestFolderId){requireActiveToken(token);return ensurePasswordManagerFolder(noteNestFolderId);},
+    async findPasswordManagerSnapshot(token,folderId){requireActiveToken(token);return findPasswordManagerSnapshot(folderId);},
+    async downloadPasswordManagerSnapshot(token,fileId){requireActiveToken(token);return downloadPasswordManagerSnapshot(fileId);},
+    async uploadPasswordManagerSnapshot(token,folderId,bytes,expectedModifiedTime){requireActiveToken(token);return uploadPasswordManagerSnapshot(folderId,bytes,expectedModifiedTime);}
+  });
+}
