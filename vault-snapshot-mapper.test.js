@@ -34,7 +34,8 @@ test("incremental sync note payload keeps lock metadata and font size", () => {
     lockSalt: androidNote.lockSalt,
     lockHash: androidNote.lockHash,
     lockIterations: 600000,
-    fontSize: 19
+    fontSize: 19,
+    syncOverride: true
   });
 });
 
@@ -62,5 +63,6 @@ test("snapshot mapping preserves browser sync scope and treats Android snapshot 
   assert.equal(noteFromSnapshot(androidRecord).syncOverride, true);
   const browserRecord = { ...androidRecord, syncOverride: false };
   assert.equal(noteFromSnapshot(browserRecord).syncOverride, false);
-  assert.equal(noteToSnapshot(noteFromSnapshot(browserRecord)).syncOverride, false);
+  assert.equal(noteFromSnapshot(browserRecord).syncOverride, false);
+  assert.equal(Object.prototype.hasOwnProperty.call(noteToSnapshot(noteFromSnapshot(browserRecord)), "syncOverride"), false);
 });
