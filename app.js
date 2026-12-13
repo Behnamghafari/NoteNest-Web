@@ -100,7 +100,11 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
     $("vaultGateTitle").textContent="اتصال به دفترچهٔ گوگل‌درایو";
     $("vaultGateDescription").textContent="در حال بازیابی نشست قبلی…";
     $("driveConnect").hidden=false;
-    if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+        .then(registration => registration.update())
+        .catch(() => {});
+    }
     updateDriveButton();
     const connectButton = $("driveConnect");
     connectButton.disabled = true;
@@ -267,6 +271,36 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
     $("toast").textContent = message; $("toast").classList.add("show");
     clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2800);
   }
+
+  async function clearAppCache(button) {
+    const controls = [...document.querySelectorAll("[data-clear-app-cache]")];
+    if (controls.some(control => control.dataset.busy === "true")) return;
+    controls.forEach(control => { control.dataset.busy = "true"; control.disabled = true; });
+    try {
+      if ("caches" in window) {
+        const cacheNames = await caches.keys();
+        await Promise.all(cacheNames
+          .filter(name => name.startsWith("notenest-web-"))
+          .map(name => caches.delete(name)));
+      }
+      if ("serviceWorker" in navigator) {
+        const appScope = new URL("./", location.href).href;
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations
+          .filter(registration => registration.scope.startsWith(appScope))
+          .map(registration => registration.unregister()));
+      }
+      showToast("کش برنامه پاک شد؛ صفحه دوباره بارگذاری می‌شود.");
+      setTimeout(() => location.reload(), 500);
+    } catch (error) {
+      controls.forEach(control => { control.dataset.busy = "false"; control.disabled = false; });
+      showToast("پاک‌سازی کش برنامه ناموفق بود: " + (error?.message || "خطای نامشخص"));
+    }
+  }
+
+  document.querySelectorAll("[data-clear-app-cache]").forEach(button => {
+    button.addEventListener("click", () => clearAppCache(button));
+  });
   function readSavedDriveAccount() {
     try {
       const value = JSON.parse(localStorage.getItem(DRIVE_ACCOUNT_INFO_KEY) || "null");
