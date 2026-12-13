@@ -1096,6 +1096,10 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") scheduleAutomaticNotesSync();
   });
+  // Pull changes made on other devices while this tab remains open.
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") scheduleAutomaticNotesSync();
+  }, 60000);
 
   $("refreshDrive").addEventListener("click", async () => {
     const button = $("refreshDrive");
