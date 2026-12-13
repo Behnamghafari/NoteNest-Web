@@ -19,11 +19,13 @@ function loadGoogleIdentity() {
     script.defer = true;
     script.dataset.notenestGoogleIdentity = "true";
     script.onload = resolve;
-    script.onerror = () => reject(new Error("بارگذاری سرویس ورود گوگل ناموفق بود."));
+    script.onerror = () => { scriptPromise = null; reject(new Error("بارگذاری سرویس ورود گوگل ناموفق بود؛ اتصال اینترنت یا مسدودبودن سرویس Google Identity را بررسی کن.")); };
     if (!existing) document.head.append(script);
   });
   return scriptPromise;
 }
+
+export function prepareGoogleIdentity() { return loadGoogleIdentity(); }
 
 function base64Url(bytes) {
   let binary = "";
