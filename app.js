@@ -3,7 +3,7 @@ import { createDriveAccountBinding } from "./drive-account-binding.js";
 import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
 import * as GoogleDrive from "./google-drive-module.js?v=google-retry-2";
 import * as SyncBatch from "./vault-sync-batch.js";
-import * as SessionVault from "./session-vault.js";
+import * as SessionVault from "./session-vault.js?v=session-vault-2";
 import * as VaultLocalStore from "./vault-local-store.js";
 import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
