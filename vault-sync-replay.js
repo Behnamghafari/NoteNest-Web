@@ -45,7 +45,7 @@ export async function replayRemoteBatches({
         throw new Error("Gap in remote batch sequence for device " + deviceId +
           ": expected " + cursor.nextSequence + ", received " + batch.firstSequence + ".");
       }
-      eligible.push({ deviceId, batch, revisions: [] });
+      eligible.push({ deviceId, batch });
       cursor = { deviceId, nextSequence: batch.lastSequence + 1 };
     }
   }
@@ -73,7 +73,6 @@ export async function replayRemoteBatches({
           tombstone: change.operation === "delete"
         };
         staged.set(entityKey, revisionRecord);
-        entry.revisions.push(revisionRecord);
         summary.appliedChanges++;
       }
     }
@@ -83,13 +82,17 @@ export async function replayRemoteBatches({
   // durable cursor. If persistence fails, every remote batch remains replayable.
   if (summary.appliedChanges) await persistState();
 
+  // Commit the final winning revision per entity after all batch cursors have
+  // been durably persisted. This prevents commit order across devices from
+  // replacing a newer winner with an older revision.
+  if (eligible.length && staged.size) eligible[eligible.length - 1].revisions = [...staged.values()];
   for (const entry of eligible) {
     const committed = await store.commitRemoteBatch({
       deviceId: entry.deviceId,
       batchId: entry.batch.batchId,
       firstSequence: entry.batch.firstSequence,
       lastSequence: entry.batch.lastSequence,
-      revisions: entry.revisions
+      revisions: entry.revisions || []
     });
     if (committed.status === "duplicate") summary.skippedBatches++;
     else summary.appliedBatches++;
