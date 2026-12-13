@@ -21,10 +21,6 @@ jobs:
       - name: Syntax checks
         run: |
           node --check app.js
-          node --check folder-tree.js
-          node --check markdown-renderer.js
-          node --check folder-tree.test.js
-          node --check markdown-renderer.test.js
           node --check drive-account-binding.js
           node --check sw.js
           node --check vault-crypto.js

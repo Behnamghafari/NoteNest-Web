@@ -1,15 +1,16 @@
-const INLINE=/`([^`]+)`|[([^]]+)](([^)]+))|**([^*]+)**|__([^_]+)__|~~([^~]+)~~|*([^*]+)*|_([^_]+)_/g;
+const INLINE = new RegExp(String.raw\`(?<code>\\x60[^\\x60]+\\x60)|(?<link>\\[[^\\]]+\\]\\([^)]+\\))|(?<strong>\\*\\*[^*]+\\*\\*)|(?<strong2>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\\*[^*]+\\*)|(?<em2>_[^_]+_)\`, "g");
 function parseInline(text){
  const result=[];let last=0,match;INLINE.lastIndex=0;
  while((match=INLINE.exec(text))){
   if(match.index>last)result.push({type:"text",text:text.slice(last,match.index)});
-  if(match[1])result.push({type:"code",text:match[1]});
-  else if(match[2]!==undefined)result.push({type:"link",text:match[2],url:match[3]});
-  else if(match[4])result.push({type:"strong",children:parseInline(match[4])});
-  else if(match[5])result.push({type:"strong",children:parseInline(match[5])});
-  else if(match[6])result.push({type:"del",children:parseInline(match[6])});
-  else if(match[7])result.push({type:"em",children:parseInline(match[7])});
-  else if(match[8])result.push({type:"em",children:parseInline(match[8])});
+  const g=match.groups;
+  if(g.code)result.push({type:"code",text:g.code.slice(1,-1)});
+  else if(g.link){const pair=g.link.match(/^\\[([^\\]]+)\\]\\(([^)]+)\\)$/);result.push({type:"link",text:pair[1],url:pair[2]});}
+  else if(g.strong)result.push({type:"strong",children:parseInline(g.strong.slice(2,-2))});
+  else if(g.strong2)result.push({type:"strong",children:parseInline(g.strong2.slice(2,-2))});
+  else if(g.del)result.push({type:"del",children:parseInline(g.del.slice(2,-2))});
+  else if(g.em)result.push({type:"em",children:parseInline(g.em.slice(1,-1))});
+  else if(g.em2)result.push({type:"em",children:parseInline(g.em2.slice(1,-1))});
   last=INLINE.lastIndex;
  }
  if(last<text.length)result.push({type:"text",text:text.slice(last)});
