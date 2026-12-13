@@ -953,8 +953,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     finishStage("persistNotes");
     let taskSyncSummary=null;
     try { taskSyncSummary=await tasksController.sync(); }
-    finally { finishStage("syncTasks"); }
     catch(error) { $("taskSyncStatus").textContent="همگام‌سازی کارها ناموفق · نسخه محلی حفظ شد"; showToast("یادداشت‌ها همگام شدند، اما همگام‌سازی کارها انجام نشد: "+(error?.message||"خطا")); }
+    finally { finishStage("syncTasks"); }
     if(passwordManagerController.isUnlocked()){
       try { await passwordManagerController.sync(); }
       catch(error) { showToast("یادداشت‌ها و کارها همگام شدند، اما گاوصندوق همگام نشد: "+(error?.message||"خطا")); }
