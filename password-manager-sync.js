@@ -90,7 +90,7 @@ export function decodePasswordManagerEnvelope(bytes,expectedMetadata=null){
  */
 export async function synchronizePasswordManagerSnapshot({
   accessToken,noteNestFolderId,driveStore,metadata,passwordManagerKey,localSnapshot,
-  now=Date.now(),applySnapshot=async()=>{},captureSnapshot=null,transformSnapshot=null
+  now=Date.now(),applySnapshot=async()=>{},captureSnapshot=null
 }){
   if(typeof accessToken!=="string"||!accessToken||typeof noteNestFolderId!=="string"||!noteNestFolderId||
     noteNestFolderId==="root"||!driveStore||
@@ -118,11 +118,8 @@ export async function synchronizePasswordManagerSnapshot({
     }finally{bytes.fill(0);}
   }
   const merged=mergePasswordManagerSnapshots(local,remoteSnapshot,{now});
-  const transformed=transformSnapshot
-    ? validatePasswordManagerSnapshot(await transformSnapshot(merged))
-    : merged;
-  await applySnapshot(transformed);
-  const finalSnapshot=captureSnapshot?validatePasswordManagerSnapshot(await captureSnapshot()):transformed;
+  await applySnapshot(merged);
+  const finalSnapshot=captureSnapshot?validatePasswordManagerSnapshot(await captureSnapshot()):merged;
   const plain=encodePasswordManagerText(JSON.stringify(finalSnapshot));
   let encrypted;
   try{encrypted=await encryptPasswordManagerSnapshot(passwordManagerKey,plain);}

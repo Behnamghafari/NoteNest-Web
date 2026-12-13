@@ -43,7 +43,7 @@ test("Password Manager records use the independent manager key, not the root vau
     assert.equal(await decryptPasswordFolderName(managerKey, folderId, encryptedName), "حساب‌های شخصی");
     await assert.rejects(() => decryptPasswordFolderName(rootVaultKey, folderId, encryptedName));
     const entry = {
-      syncId: entryId, folderSyncId: folderId, title: "حساب آزمایشی",
+      syncId: entryId, folderSyncId: folderId, title: "حساب آزمایشی", icon: "key",
       username: "user", password: "secret", otpSecret: null, website: "example.test",
       notes: "", customFields: []
     };
