@@ -1,0 +1,103 @@
+import { encodeSyncBatch, decodeSyncBatch } from "./vault-sync-batch.js";
+import { publishEncryptedSyncBatch } from "./vault-sync-drive.js";
+
+const MAX_CHANGES_PER_BATCH = 500;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function requireUuid(value, label) {
+  if (typeof value !== "string" || !UUID.test(value)) throw new TypeError("Invalid " + label + " UUID.");
+  return value.toLowerCase();
+}
+
+/**
+ * Converts a prepared list of shared entity changes into one durable,
+ * encrypted outbox batch. Sequence reservation and outbox insertion are
+ * separate transactions; a failed encode can leave a harmless sequence gap,
+ * so callers must not continue publishing later ranges until repaired.
+ */
+export async function prepareEncryptedOutboxBatch({
+  store, deviceId, changes, vaultKey, now = Date.now(),
+  randomUUID = () => crypto.randomUUID(), encode = encodeSyncBatch
+}) {
+  if (!store || typeof store.reserveOutboxSequences !== "function" ||
+      typeof store.enqueueOutboxBatch !== "function") throw new TypeError("A durable sync store is required.");
+  const canonicalDeviceId = requireUuid(deviceId, "device");
+  if (!Array.isArray(changes) || changes.length === 0 || changes.length > MAX_CHANGES_PER_BATCH) {
+    throw new TypeError("A sync batch must contain between 1 and 500 changes.");
+  }
+  if (!Number.isSafeInteger(now) || now < 0) throw new TypeError("Invalid batch timestamp.");
+
+  const range = await store.reserveOutboxSequences(changes.length);
+  const batchId = requireUuid(randomUUID(), "batch");
+  const normalizedChanges = changes.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new TypeError("Invalid pending sync change.");
+    const changeId = requireUuid(item.changeId || randomUUID(), "change");
+    const updatedAt = item.revision?.updatedAt ?? now;
+    if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) throw new TypeError("Invalid change revision timestamp.");
+    return {
+      ...item,
+      changeId,
+      sequence: range.firstSequence + index,
+      revision: {
+        updatedAt,
+        deviceId: canonicalDeviceId,
+        changeId
+      }
+    };
+  });
+  const batch = {
+    protocolVersion: 1,
+    batchId,
+    deviceId: canonicalDeviceId,
+    firstSequence: range.firstSequence,
+    lastSequence: range.lastSequence,
+    createdAt: now,
+    changes: normalizedChanges
+  };
+  const encryptedDocument = await encode(batch, vaultKey);
+  await store.enqueueOutboxBatch({
+    firstSequence: batch.firstSequence,
+    lastSequence: batch.lastSequence,
+    batchId,
+    deviceId: canonicalDeviceId,
+    encryptedDocument,
+    createdAt: now
+  });
+  return { batch, encryptedDocument };
+}
+
+/**
+ * Publishes durable outbox entries in sequence order. A batch is removed only
+ * after Drive confirms publication or an identical immutable retry is found.
+ */
+export async function publishPendingOutbox({
+  store, folderId, vaultKey, driveStore, decode = decodeSyncBatch
+}) {
+  if (!store || typeof store.listOutboxBatches !== "function" ||
+      typeof store.removeOutboxBatch !== "function" || !driveStore) {
+    throw new TypeError("Outbox publication dependencies are incomplete.");
+  }
+  const pending = await store.listOutboxBatches();
+  const results = [];
+  for (const entry of pending) {
+    const batch = await decode(entry.encryptedDocument, vaultKey);
+    if (batch.deviceId !== entry.deviceId ||
+        batch.batchId !== entry.batchId ||
+        batch.firstSequence !== entry.firstSequence ||
+        batch.lastSequence !== entry.lastSequence) {
+      throw new Error("Encrypted outbox metadata does not match its durable index; refusing publication.");
+    }
+    const result = await publishEncryptedSyncBatch({
+      accessToken: "active-google-drive-session",
+      folderId,
+      batch,
+      encryptedDocument: entry.encryptedDocument,
+      decodeSyncBatch: document => decode(document, vaultKey),
+      driveStore
+    });
+    const removed = await store.removeOutboxBatch(entry.firstSequence, entry.batchId);
+    if (!removed) throw new Error("Drive publication succeeded but the matching outbox entry could not be acknowledged.");
+    results.push({ ...result, batchId: entry.batchId, firstSequence: entry.firstSequence });
+  }
+  return results;
+}
