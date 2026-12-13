@@ -25,7 +25,7 @@ export function createSyncBatchFileName(deviceId, firstSequence, lastSequence) {
 
 export function parseSyncBatchFileName(fileName) {
   if (typeof fileName !== "string" || !fileName.startsWith(PREFIX)) return null;
-  const match = /^(notenest-sync-v1-)([0-9a-fA-F-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\\.json$/.exec(fileName);
+  const match = /^(notenest-sync-v1-)([0-9a-fA-F-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\.json$/.exec(fileName);
   if (!match) throw new TypeError("Malformed NoteNest sync batch filename.");
   const deviceId = canonicalUuid(match[2], "device");
   const firstSequence = Number(match[3]);
