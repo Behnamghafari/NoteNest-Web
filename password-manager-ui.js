@@ -82,11 +82,14 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
     try{
       snapshot=await loadLocalSnapshot();
       selectedFolderId=null;
-      showUnlocked();await sync();await render();
+      showUnlocked();
+      await render();
     }catch(error){
       managerKey.fill(0);managerKey=null;snapshot=null;showLocked(error?.message||"بازکردن گاوصندوق ناموفق بود.");
       throw error;
     }
+    try{await sync();}
+    catch(error){$("pswStatus").textContent="گاوصندوق محلی باز است؛ همگام‌سازی انجام نشد: "+(error?.message||"خطا");}
   }
   async function sync(){
     if(!managerKey||!snapshot)throw new Error("ابتدا گاوصندوق را باز کن.");
