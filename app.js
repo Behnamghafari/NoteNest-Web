@@ -78,7 +78,15 @@ import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync
       .catch(error=>{$("saveState").textContent="خطا در ذخیره";showToast("ذخیره امن انجام نشد: "+(error?.message||"خطا"));});
     return saveQueue;
   }
-  function revealApp(){ $("vaultGate").hidden=true;document.querySelector(".app-shell").hidden=false;setHeading();render();updateDriveAccountDisplay(null,"نشست امن مرورگر"); }
+  function revealApp(){
+    $("vaultGate").hidden=true;
+    document.querySelector(".app-shell").hidden=false;
+    for(const idName of ["newNote","topNewNote","emptyNewNote","addFolder","favoriteNote","deleteNote"]) $(idName).hidden=readOnlyMode;
+    $("noteTitle").readOnly=readOnlyMode;
+    $("noteContent").readOnly=readOnlyMode;
+    $("noteFolder").disabled=readOnlyMode;
+    setHeading();render();updateDriveAccountDisplay(null,"نشست امن مرورگر");
+  }
   function gateError(message){$("vaultError").textContent=message;$("vaultError").hidden=false;}
   function showSetup(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=true;$("vaultRecoveryStep").hidden=true;$("vaultGateTitle").textContent="خزانه آماده نیست";$("vaultGateDescription").textContent="ساخت کلید و خزانه فقط از طریق برنامهٔ اندروید NoteNest انجام می‌شود. پس از ساخت خزانه در اندروید، با همان حساب گوگل دوباره متصل شو."; }
   function showUnlock(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=false;$("vaultGateTitle").textContent="باز کردن خزانه";$("vaultGateDescription").textContent="برای دسترسی به یادداشت‌ها، رمز عبور یا کلید بازیابی را وارد کن."; }
