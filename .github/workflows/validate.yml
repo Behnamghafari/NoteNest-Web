@@ -30,7 +30,8 @@ jobs:
           node --check session-vault.js
           node --check vault-sync-batch.js
           node --check vault-sync-drive.js
+          node --check vault-sync-outbox.js
           node --check task-sync.js
           node --check sync-scope.js
       - name: Crypto tests
-        run: node --test vault-crypto.test.js vault-snapshot-mapper.test.js vault-sync-store.test.js vault-sync-replay.test.js vault-sync-batch.test.js vault-sync-drive.test.js task-sync.test.js sync-scope.test.js
+        run: node --test vault-crypto.test.js vault-snapshot-mapper.test.js vault-sync-store.test.js vault-sync-replay.test.js vault-sync-batch.test.js vault-sync-drive.test.js vault-sync-outbox.test.js task-sync.test.js sync-scope.test.js
