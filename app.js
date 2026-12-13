@@ -3,6 +3,7 @@ import { createDriveAccountBinding } from "./drive-account-binding.js";
 import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
 import * as GoogleDrive from "./google-drive-module.js?v=google-retry-2";
 import * as SyncBatch from "./vault-sync-batch.js";
+import { selectValidSyncBatchFiles } from "./vault-sync-drive.js";
 import * as SessionVault from "./session-vault.js?v=session-vault-2";
 import * as VaultLocalStore from "./vault-local-store.js";
 import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
@@ -768,14 +769,11 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }, 900);
   }
   async function applyRemoteBatches(key) {
-    const batchFiles = driveFiles
-      .filter(file => file.name.startsWith("notenest-sync-v1-"))
-      .map(file => {
-        const match = /^notenest-sync-v1-([0-9a-f-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\\.json$/i.exec(file.name);
-        if (!match) throw new Error("نام یکی از فایل‌های همگام‌سازی معتبر نیست: " + file.name);
-        return { file, deviceId: match[1].toLowerCase(), first: Number(match[2]), last: Number(match[3]) };
-      })
-      .sort((a,b) => a.deviceId.localeCompare(b.deviceId) || a.first-b.first);
+    const { validFiles: batchFiles, ignoredFiles: ignoredNoteSyncFiles } =
+      selectValidSyncBatchFiles(driveFiles);
+    if (ignoredNoteSyncFiles) {
+      console.warn("[NoteNest notes sync] Ignored malformed or unrelated sync-prefixed Drive files:", ignoredNoteSyncFiles);
+    }
 
     const store = await openSyncStore({ namespace: syncNamespaceForAccount(driveAccountFingerprint) });
     try {
@@ -880,7 +878,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       if (summary.appliedBatches || summary.skippedBatches) {
         showToast(fa.format(summary.appliedBatches) + " بستهٔ جدید اعمال شد.");
       }
-      return { ...summary, downloadedBatches: pendingFiles.length };
+      return { ...summary, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles, downloadedBatches: pendingFiles.length };
     } finally {
       store.close();
     }
@@ -953,15 +951,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       await saveAcknowledgedNotesCheckpoint();
     }
     finishStage("persistNotes");
-    let taskSyncSummary=null;
-    try { taskSyncSummary=await tasksController.sync(); }
-    catch(error) { $("taskSyncStatus").textContent="همگام‌سازی کارها ناموفق · نسخه محلی حفظ شد"; showToast("یادداشت‌ها همگام شدند، اما همگام‌سازی کارها انجام نشد: "+(error?.message||"خطا")); }
-    finally { finishStage("syncTasks"); }
-    if(passwordManagerController.isUnlocked()){
-      try { await passwordManagerController.sync(); }
-      catch(error) { showToast("یادداشت‌ها و کارها همگام شدند، اما گاوصندوق همگام نشد: "+(error?.message||"خطا")); }
-    }
-    finishStage("syncPasswordManager");
+    // Manual refresh is intentionally Notes-only for now.
+    // Tasks and Password Manager remain untouched until their sync paths are re-enabled.
     // Refresh the visible list after remote batches update the in-memory state.
     setHeading();
     render();
@@ -976,7 +967,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     console.info("[NoteNest sync timing]", {
       ...stageTimes,
       driveFiles: files.length,
-      knownNoteBatches: files.filter(file => file.name.startsWith("notenest-sync-v1-")).length,
+      knownNoteBatches: summary.knownBatches ?? 0,
+      ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles,
       downloadedNoteBatches: summary.downloadedBatches,
       appliedNoteChanges: summary.appliedChanges
     });
@@ -984,7 +976,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       "همگام شد · " + fa.format(state.notes.length) + " یادداشت · " +
       fa.format(files.filter(file => file.name.startsWith("notenest-sync-v1-")).length) + " بسته · " +
       fa.format(outboxSummary.changes) + " تغییر ارسالی · " + fa.format(totalSeconds) + " ثانیه" +
-      (taskSyncSummary ? " · " + fa.format(taskSyncSummary.remoteDevices) + " دستگاه Tasks" : ""));
+      " · فقط یادداشت‌ها");
     if (!quiet) {
       showToast("همگام‌سازی انجام شد؛ " + fa.format(outboxSummary.changes) +
         " تغییر ارسال و " + fa.format(summary.appliedChanges) + " تغییر دریافت شد · " +
