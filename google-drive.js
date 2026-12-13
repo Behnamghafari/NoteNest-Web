@@ -269,3 +269,28 @@ export async function uploadEncryptedSyncBatch(folderId, fileName, encryptedDocu
 }
 
 export function getReadOnlyAccessToken() { return getAccessToken(); }
+/**
+ * Adapter for immutable sync-batch transport. Tokens are obtained from the
+ * current in-memory Google session and revalidated for every operation.
+ */
+export function createEncryptedSyncDriveStore() {
+  function requireActiveToken(token) {
+    if (typeof token !== "string" || !token || token !== getAccessToken()) {
+      throw new Error("Google Drive session changed or expired; refusing sync operation.");
+    }
+  }
+  return Object.freeze({
+    async findEncryptedSyncBatch(token, folderId, fileName) {
+      requireActiveToken(token);
+      return findEncryptedSyncBatch(folderId, fileName);
+    },
+    async downloadEncryptedSyncBatch(token, fileId) {
+      requireActiveToken(token);
+      return downloadEncryptedSyncBatch(fileId);
+    },
+    async uploadEncryptedSyncBatch(token, folderId, fileName, encryptedDocument) {
+      requireActiveToken(token);
+      return uploadEncryptedSyncBatch(folderId, fileName, encryptedDocument);
+    }
+  });
+}
