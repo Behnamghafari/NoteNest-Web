@@ -59,6 +59,14 @@ export function mergePasswordManagerSnapshots(localSnapshot,remoteSnapshot,{now=
   });
 }
 
+function sameRecords(left, right) {
+  if (!left || !right) return false;
+  const canonical = records => JSON.stringify([...records]
+    .sort((a, b) => a.syncId.localeCompare(b.syncId)));
+  return canonical(left.folders) === canonical(right.folders) &&
+    canonical(left.entries) === canonical(right.entries);
+}
+
 function canonicalMetadata(metadata){
   const v=metadata?.verification;
   return JSON.stringify({
@@ -120,6 +128,14 @@ export async function synchronizePasswordManagerSnapshot({
   const merged=mergePasswordManagerSnapshots(local,remoteSnapshot,{now});
   await applySnapshot(merged);
   const finalSnapshot=captureSnapshot?validatePasswordManagerSnapshot(await captureSnapshot()):merged;
+
+  // Avoid rewriting an unchanged cloud snapshot. The previous implementation
+  // created a full backup and uploaded the same encrypted payload on every
+  // refresh, even when no Password Manager record had changed.
+  if (remoteSnapshot && sameRecords(finalSnapshot, remoteSnapshot)) {
+    return {folderId:pswFolderId,remoteFound:true,snapshot:finalSnapshot,uploaded:null,unchanged:true};
+  }
+
   const plain=encodePasswordManagerText(JSON.stringify(finalSnapshot));
   let encrypted;
   try{encrypted=await encryptPasswordManagerSnapshot(passwordManagerKey,plain);}
