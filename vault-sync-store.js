@@ -82,6 +82,23 @@ export async function openSyncStore({
   return {
     close() { db.close(); },
 
+    async getMetaValue(key) {
+      if (typeof key !== "string" || !key) throw new TypeError("Metadata key is required.");
+      const tx = transaction([STORES.meta]);
+      const done = transactionDone(tx);
+      const row = await requestResult(tx.objectStore(STORES.meta).get(key));
+      await done;
+      return row?.value ?? null;
+    },
+
+    async setMetaValue(key, value) {
+      if (typeof key !== "string" || !key) throw new TypeError("Metadata key is required.");
+      const tx = transaction([STORES.meta], "readwrite");
+      const done = transactionDone(tx);
+      tx.objectStore(STORES.meta).put({ key, value, updatedAt: Date.now() });
+      await done;
+    },
+
     async getOrCreateDeviceId() {
       const tx = transaction([STORES.meta], "readwrite");
       const done = transactionDone(tx);
@@ -198,13 +215,16 @@ export async function openSyncStore({
       await done;
     },
 
-    async enqueueOutboxBatch({ firstSequence, lastSequence, batchId, deviceId, encryptedDocument, createdAt = Date.now() }) {
+    async enqueueOutboxBatch({ firstSequence, lastSequence, batchId, deviceId, encryptedDocument, checkpointAfter = null, createdAt = Date.now() }) {
       validateSequenceRange(firstSequence, lastSequence);
       if (typeof batchId !== "string" || !batchId || typeof deviceId !== "string" || !deviceId) {
         throw new TypeError("batchId and deviceId are required.");
       }
       if (!(encryptedDocument instanceof Uint8Array) || encryptedDocument.byteLength === 0) {
         throw new TypeError("Outbox must contain an encrypted Uint8Array document.");
+      }
+      if (checkpointAfter !== null && (!(checkpointAfter instanceof Uint8Array) || checkpointAfter.byteLength === 0)) {
+        throw new TypeError("Outbox checkpoint must be an encrypted Uint8Array document.");
       }
       const tx = transaction([STORES.outbox], "readwrite");
       const done = transactionDone(tx);
@@ -214,8 +234,12 @@ export async function openSyncStore({
         const oldBytes = existing.encryptedDocument;
         const sameBytes = oldBytes instanceof Uint8Array && oldBytes.byteLength === encryptedDocument.byteLength &&
           oldBytes.every((value, index) => value === encryptedDocument[index]);
+        const oldCheckpoint = existing.checkpointAfter;
+        const sameCheckpoint = checkpointAfter === null ? oldCheckpoint == null :
+          oldCheckpoint instanceof Uint8Array && oldCheckpoint.byteLength === checkpointAfter.byteLength &&
+          oldCheckpoint.every((value, index) => value === checkpointAfter[index]);
         const identical = existing.batchId === batchId && existing.deviceId === deviceId &&
-          existing.lastSequence === lastSequence && sameBytes;
+          existing.lastSequence === lastSequence && sameBytes && sameCheckpoint;
         if (!identical) {
           tx.abort();
           try { await done; } catch {}
@@ -224,7 +248,7 @@ export async function openSyncStore({
         await done;
         return;
       }
-      store.put({ firstSequence, lastSequence, batchId, deviceId, encryptedDocument, createdAt });
+      store.put({ firstSequence, lastSequence, batchId, deviceId, encryptedDocument, checkpointAfter, createdAt });
       await done;
     },
 
