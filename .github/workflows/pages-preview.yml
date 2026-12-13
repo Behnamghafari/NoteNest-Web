@@ -3,7 +3,7 @@ name: Deploy NoteNest Web Preview to GitHub Pages
 on:
   push:
     branches:
-      - feat/web-cross-device-sync
+      - main
   workflow_dispatch:
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
       - name: Checkout preview branch
         uses: actions/checkout@v4
         with:
-          ref: feat/web-cross-device-sync
+          ref: main
           path: preview
 
       - name: Setup Node
