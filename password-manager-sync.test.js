@@ -92,3 +92,19 @@ test("Password Manager sync refuses a cloud snapshot with different key metadata
     assert.equal(uploaded,false);
   }finally{root.fill(0);created.key.fill(0);other.key.fill(0);plain.fill(0);}
 });
+
+
+test("Password Manager accepts Android Gson snapshots with omitted nullable fields", () => {
+  const androidSnapshot = {
+    version: 1, exportedAt: 123,
+    folders: [{ syncId:"android-folder",encryptedName:"cipher-name",createdAt:1,updatedAt:2 }],
+    entries: [{ syncId:"android-entry",encryptedPayload:"cipher-payload",createdAt:1,updatedAt:2 }]
+  };
+  const normalized = validatePasswordManagerSnapshot(androidSnapshot);
+  assert.equal(normalized.folders[0].parentSyncId,null);
+  assert.equal(normalized.folders[0].deletedAt,null);
+  assert.equal(normalized.entries[0].folderSyncId,null);
+  assert.equal(normalized.entries[0].deletedAt,null);
+  const merged = mergePasswordManagerSnapshots(normalized,null);
+  assert.equal(merged.entries[0].deletedAt,null);
+});
