@@ -56,18 +56,41 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
       throw error;
     }finally{$("pswLoadMetadataButton").disabled=false;}
   }
+  async function migrateLegacyRecordKeys(target){
+    let changed=false;
+    for(const folder of target.folders){
+      try{await decryptPasswordFolderName(managerKey,folder.syncId,folder.encryptedName);}
+      catch{
+        const legacyName=await decryptPasswordFolderName(getVaultKey(),folder.syncId,folder.encryptedName);
+        folder.encryptedName=await encryptPasswordFolderName(managerKey,folder.syncId,legacyName);
+        changed=true;
+      }
+    }
+    for(const record of target.entries){
+      try{await decryptPasswordEntry(managerKey,record.syncId,record.folderSyncId,record.encryptedPayload);}
+      catch{
+        const legacyEntry=await decryptPasswordEntry(getVaultKey(),record.syncId,record.folderSyncId,record.encryptedPayload);
+        record.encryptedPayload=await encryptPasswordEntry(managerKey,legacyEntry);
+        changed=true;
+      }
+    }
+    return changed;
+  }
   async function loadLocalSnapshot(){
     const cached=localStorage.getItem(accountStorageKey(SNAPSHOT_PREFIX));
     if(!cached)return emptySnapshot();
     const encrypted=JSON.parse(cached);
     const plain=await decryptPasswordManagerSnapshot(managerKey,encrypted);
-    try{return validatePasswordManagerSnapshot(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(plain)));}
-    finally{plain.fill(0);}
+    try{
+      const loaded=validatePasswordManagerSnapshot(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(plain)));
+      if(await migrateLegacyRecordKeys(loaded))await persistLocalSnapshot(loaded);
+      return loaded;
+    }finally{plain.fill(0);}
   }
-  async function persistLocalSnapshot(){
-    if(!managerKey||!snapshot)throw new Error("گاوصندوق قفل است.");
-    validatePasswordManagerSnapshot(snapshot);
-    const plain=new TextEncoder().encode(JSON.stringify(snapshot));
+  async function persistLocalSnapshot(value=snapshot){
+    if(!managerKey||!value)throw new Error("گاوصندوق قفل است.");
+    validatePasswordManagerSnapshot(value);
+    const plain=new TextEncoder().encode(JSON.stringify(value));
     try{
       const encrypted=await encryptPasswordManagerSnapshot(managerKey,plain);
       localStorage.setItem(accountStorageKey(SNAPSHOT_PREFIX),JSON.stringify(encrypted));
@@ -99,7 +122,8 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
       const result=await synchronizePasswordManagerSnapshot({
         accessToken:googleDrive.getAccessToken(),noteNestFolderId:getFolderId(),
         driveStore:googleDrive.createPasswordManagerDriveStore(),metadata,passwordManagerKey:managerKey,
-        localSnapshot:snapshot,applySnapshot:next=>{snapshot=next;},captureSnapshot:()=>snapshot
+        localSnapshot:snapshot,applySnapshot:next=>{snapshot=next;},captureSnapshot:()=>snapshot,
+        transformSnapshot:async next=>{await migrateLegacyRecordKeys(next);return next;}
       });
       snapshot=result.snapshot;await persistLocalSnapshot();await render();
       $("pswStatus").textContent="همگام شد · "+snapshot.entries.filter(x=>x.deletedAt===null).length+" حساب";
