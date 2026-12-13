@@ -1,15 +1,14 @@
 const DB_NAME = "notenest-session-v1";
 const STORE_NAME = "keys";
-const SESSION_ID_KEY = "notenest.web.session-id.v1";
-const ENCRYPTED_KEY_KEY = "notenest.web.session-vault-key.v1";
+const LEGACY_SESSION_ID_KEY = "notenest.web.session-id.v1";
+const LEGACY_ENCRYPTED_KEY_KEY = "notenest.web.session-vault-key.v1";
+const FINGERPRINT = /^[0-9a-f]{64}$/i;
 
-function sessionId() {
-  let id = sessionStorage.getItem(SESSION_ID_KEY);
-  if (!id) {
-    id = crypto.randomUUID();
-    sessionStorage.setItem(SESSION_ID_KEY, id);
+function requireFingerprint(value) {
+  if (typeof value !== "string" || !FINGERPRINT.test(value)) {
+    throw new TypeError("A valid Google account fingerprint is required for device unlock.");
   }
-  return id;
+  return value.toLowerCase();
 }
 
 function openDatabase() {
@@ -21,7 +20,7 @@ function openDatabase() {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("IndexedDB unavailable."));
+    request.onerror = () => reject(request.error || new Error("Session key storage failed."));
   });
 }
 
@@ -31,73 +30,86 @@ async function withStore(mode, action) {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, mode);
       const store = tx.objectStore(STORE_NAME);
-      const request = action(store);
+      let result;
+      let request;
+      try { request = action(store); }
+      catch (error) { tx.abort(); reject(error); return; }
       if (request) {
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => { result = request.result; };
         request.onerror = () => reject(request.error || new Error("Session key storage failed."));
-      } else {
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error || new Error("Session key storage failed."));
       }
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error || new Error("Session key transaction aborted."));
+      tx.onerror = () => reject(tx.error || new Error("Session key transaction failed."));
     });
   } finally {
     db.close();
   }
 }
 
-export async function storeSessionVaultKey(rawKey) {
+/**
+ * Persist a device-local, non-extractable wrapping key and an AES-GCM-wrapped
+ * vault key. The record is scoped to the authenticated Google account and
+ * survives browser restarts; no raw vault key is written to storage.
+ */
+export async function storeSessionVaultKey(rawKey, accountFingerprint) {
+  const fingerprint = requireFingerprint(accountFingerprint);
   if (!(rawKey instanceof Uint8Array) || rawKey.byteLength !== 32) {
     throw new TypeError("Invalid vault key.");
   }
-  const id = sessionId();
-  const wrappingKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const wrappingKey = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+  );
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: nonce, tagLength: 128 },
-    wrappingKey,
-    rawKey
+    { name: "AES-GCM", iv: nonce, tagLength: 128 }, wrappingKey, rawKey
   ));
-  await withStore("readwrite", store => store.put(wrappingKey, id));
-  sessionStorage.setItem(ENCRYPTED_KEY_KEY, JSON.stringify({
-    sessionId: id,
-    nonce: Array.from(nonce),
-    ciphertext: Array.from(ciphertext)
-  }));
-}
-
-export async function restoreSessionVaultKey() {
-  const encoded = sessionStorage.getItem(ENCRYPTED_KEY_KEY);
-  const id = sessionStorage.getItem(SESSION_ID_KEY);
-  if (!encoded || !id) return null;
-  const record = JSON.parse(encoded);
-  if (record.sessionId !== id || !Array.isArray(record.nonce) || !Array.isArray(record.ciphertext)) {
-    await clearSessionVaultKey();
-    return null;
-  }
-  const wrappingKey = await withStore("readonly", store => store.get(id));
-  if (!wrappingKey) {
-    await clearSessionVaultKey();
-    return null;
-  }
-  const raw = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: new Uint8Array(record.nonce), tagLength: 128 },
+  await withStore("readwrite", store => store.put({
+    version: 2,
+    accountFingerprint: fingerprint,
     wrappingKey,
-    new Uint8Array(record.ciphertext)
-  );
-  const key = new Uint8Array(raw);
-  if (key.byteLength !== 32) {
-    key.fill(0);
-    await clearSessionVaultKey();
-    throw new Error("Invalid restored vault key.");
-  }
-  return key;
+    nonce: Array.from(nonce),
+    ciphertext: Array.from(ciphertext),
+    updatedAt: Date.now()
+  }, "account:" + fingerprint));
+  sessionStorage.removeItem(LEGACY_ENCRYPTED_KEY_KEY);
+  sessionStorage.removeItem(LEGACY_SESSION_ID_KEY);
 }
 
-export async function clearSessionVaultKey() {
-  const id = sessionStorage.getItem(SESSION_ID_KEY);
-  sessionStorage.removeItem(ENCRYPTED_KEY_KEY);
-  sessionStorage.removeItem(SESSION_ID_KEY);
-  if (id) {
-    try { await withStore("readwrite", store => store.delete(id)); } catch {}
+export async function restoreSessionVaultKey(accountFingerprint) {
+  const fingerprint = requireFingerprint(accountFingerprint);
+  const record = await withStore("readonly", store => store.get("account:" + fingerprint));
+  if (!record) return null;
+  if (record.version !== 2 || record.accountFingerprint !== fingerprint ||
+      !record.wrappingKey || !Array.isArray(record.nonce) || record.nonce.length !== 12 ||
+      !Array.isArray(record.ciphertext) || record.ciphertext.length < 16) {
+    await clearSessionVaultKey(fingerprint);
+    return null;
   }
+  try {
+    const raw = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: new Uint8Array(record.nonce), tagLength: 128 },
+      record.wrappingKey,
+      new Uint8Array(record.ciphertext)
+    );
+    const key = new Uint8Array(raw);
+    if (key.byteLength !== 32) {
+      key.fill(0);
+      await clearSessionVaultKey(fingerprint);
+      throw new Error("Invalid restored vault key.");
+    }
+    return key;
+  } catch (error) {
+    await clearSessionVaultKey(fingerprint);
+    throw new Error("نشست امن این حساب قابل بازیابی نیست؛ خزانه را دوباره با رمز آن باز کن.", { cause: error });
+  }
+}
+
+export async function clearSessionVaultKey(accountFingerprint) {
+  if (accountFingerprint) {
+    const fingerprint = requireFingerprint(accountFingerprint);
+    await withStore("readwrite", store => store.delete("account:" + fingerprint));
+  }
+  sessionStorage.removeItem(LEGACY_ENCRYPTED_KEY_KEY);
+  sessionStorage.removeItem(LEGACY_SESSION_ID_KEY);
 }
