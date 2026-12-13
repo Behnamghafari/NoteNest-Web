@@ -1,4 +1,5 @@
-const CACHE = "notenest-web-v9";
+const CACHE = "notenest-preview-v10";
+const CACHE_PREFIX = "notenest-preview-";
 const ASSETS = [
   "./",
   "./index.html",
@@ -14,20 +15,34 @@ const ASSETS = [
   "./vault-sync-batch.js",
   "./vault-snapshot-mapper.js",
   "./vault-sync-store.js",
-  "./vault-sync-replay.js"
+  "./vault-sync-replay.js",
+  "./sync-scope.js",
+  "./vault-sync-outbox.js",
+  "./tasks-ui.js",
+  "./password-manager-ui.js"
 ];
 const ASSET_URLS = new Set(ASSETS.map(path => new URL(path, self.registration.scope).href));
 const APP_SCOPE_PATH = new URL(self.registration.scope).pathname;
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...ASSET_URLS])));
+  event.waitUntil(
+    caches.open(CACHE).then(cache => cache.addAll([...ASSET_URLS]))
+  );
   self.skipWaiting();
+});
+
+self.addEventListener("message", event => {
+  if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(key => key.startsWith("notenest-web-") && key !== CACHE).map(key => caches.delete(key)))
+      Promise.all(
+        keys
+          .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+          .map(key => caches.delete(key))
+      )
     ).then(() => self.clients.claim())
   );
 });
@@ -37,25 +52,31 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Never intercept Google APIs, OAuth endpoints, or other cross-origin data.
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith(APP_SCOPE_PATH)) return;
 
-  // GitHub Pages is a static app: always revalidate same-origin HTML, JS, CSS
-  // and manifest assets, while retaining an app-only offline fallback.
-  const isAppAsset = ASSET_URLS.has(request.url) || /\.(?:js|css|html|webmanifest)$/.test(url.pathname);
+  const isAppAsset =
+    ASSET_URLS.has(request.url) ||
+    /\\.(?:js|css|html|webmanifest)$/.test(url.pathname);
   if (!isAppAsset) return;
 
-  event.respondWith(
-    fetch(request, { cache: "no-store" }).then(async response => {
-      if (response.ok) {
-        await caches.open(CACHE).then(cache => cache.put(request, response.clone()));
-      }
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const response = await fetch(request, { cache: "no-store" });
+      if (response.ok) await cache.put(request, response.clone());
       return response;
-    }).catch(async () => {
-      const cached = await caches.match(request);
+    } catch (error) {
+      const cached = await cache.match(request);
       if (cached) return cached;
-      return caches.match(new URL("./index.html", self.registration.scope).href);
-    })
-  );
+
+      // Only document navigations may fall back to the app shell.
+      // Never return HTML for a missing JavaScript module.
+      if (request.mode === "navigate") {
+        const shell = await cache.match(new URL("./index.html", self.registration.scope).href);
+        if (shell) return shell;
+      }
+      throw error;
+    }
+  })());
 });
