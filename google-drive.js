@@ -142,7 +142,10 @@ export async function connectGoogleDrive(clientId, scopes, {
   if (!clientId || !clientId.endsWith(".apps.googleusercontent.com")) {
     throw new Error("شناسه OAuth وب معتبر نیست. Client ID را در drive-config.js تنظیم کن.");
   }
-  await loadGoogleIdentity();
+  // The connect button is enabled only after bootstrap has loaded Google Identity.
+  // Avoid even awaiting an already-resolved Promise here: requestAccessToken must
+  // run synchronously inside the user's click gesture or browsers may block its popup.
+  if (!window.google?.accounts?.oauth2) await loadGoogleIdentity();
   const requestedScopes = String(scopes || "").split(/\s+/).filter(Boolean);
   const requiredDriveScope = "https://www.googleapis.com/auth/drive.file";
   if (!requestedScopes.includes(requiredDriveScope)) {
