@@ -108,3 +108,27 @@ test("Password Manager accepts Android Gson snapshots with omitted nullable fiel
   const merged = mergePasswordManagerSnapshots(normalized,null);
   assert.equal(merged.entries[0].deletedAt,null);
 });
+
+test("Password Manager sync does not create backup or upload when remote records are unchanged", async () => {
+  const root=new Uint8Array(32).fill(9);
+  const {metadata,key}=await createPasswordManagerMetadata(root,"vault-password");
+  const plain=new TextEncoder().encode(JSON.stringify(snap()));
+  const encrypted=await encryptPasswordManagerSnapshot(key,plain);
+  const remoteBytes=encodePasswordManagerEnvelope(metadata,encrypted);
+  let downloads=0,uploads=0;
+  const driveStore={
+    async ensurePasswordManagerFolder(){return "psw-folder";},
+    async findPasswordManagerSnapshot(){return {id:"remote-file",name:"password-manager-v1.json",modifiedTime:"same-time"};},
+    async downloadPasswordManagerSnapshot(){downloads++;return remoteBytes.slice();},
+    async uploadPasswordManagerSnapshot(){uploads++;return {id:"remote-file",name:"password-manager-v1.json"};}
+  };
+  try{
+    const result=await synchronizePasswordManagerSnapshot({
+      accessToken:"active-token",noteNestFolderId:"notenest-root",driveStore,metadata,passwordManagerKey:key,
+      localSnapshot:snap(),now:999
+    });
+    assert.equal(result.unchanged,true);
+    assert.equal(downloads,1);
+    assert.equal(uploads,0);
+  }finally{root.fill(0);key.fill(0);plain.fill(0);}
+});
