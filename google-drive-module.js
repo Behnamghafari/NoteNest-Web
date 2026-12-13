@@ -1,53 +1,21 @@
-const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const USERINFO_API = "https://openidconnect.googleapis.com/v1/userinfo";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
-let scriptPromise;
 let tokenClient;
 let activeToken = null;
 let activeScopes = [];
 let tokenExpiresAt = 0;
 
+/*
+ * Google Identity Services is loaded as a normal, blocking script by index.html.
+ * This avoids injecting an async script during the OAuth click path. The GIS
+ * token popup must be opened synchronously from the user's click gesture.
+ */
 function loadGoogleIdentity() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
-  if (scriptPromise) return scriptPromise;
-
-  scriptPromise = new Promise((resolve, reject) => {
-    // A previous failed script element can remain in the DOM. Reusing it and
-    // assigning onload after its event has fired leaves callers waiting forever.
-    document.querySelector('script[data-notenest-google-identity="true"]')?.remove();
-
-    const script = document.createElement("script");
-    let settled = false;
-    const timeoutId = setTimeout(() => {
-      finish(new Error("بارگذاری سرویس ورود گوگل بیش از حد طول کشید؛ اتصال اینترنت یا مسدودبودن سرویس Google Identity را بررسی کن."));
-    }, 15000);
-
-    function finish(error = null) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutId);
-      script.onload = null;
-      script.onerror = null;
-      if (error || !window.google?.accounts?.oauth2) {
-        script.remove();
-        scriptPromise = null;
-        reject(error || new Error("سرویس ورود گوگل بارگذاری شد اما آمادهٔ اتصال نیست؛ دوباره تلاش کن."));
-        return;
-      }
-      resolve();
-    }
-
-    script.src = GOOGLE_IDENTITY_SCRIPT;
-    script.async = true;
-    script.defer = true;
-    script.dataset.notenestGoogleIdentity = "true";
-    script.onload = () => finish();
-    script.onerror = () => finish(new Error("بارگذاری سرویس ورود گوگل ناموفق بود؛ اتصال اینترنت یا مسدودبودن سرویس Google Identity را بررسی کن."));
-    document.head.append(script);
-  });
-
-  return scriptPromise;
+  return Promise.reject(new Error(
+    "سرویس ورود گوگل در صفحه بارگذاری نشده است. صفحه را یک‌بار تازه‌سازی کن؛ اگر خطا ماند، دسترسی مرورگر به accounts.google.com را بررسی می‌کنیم."
+  ));
 }
 
 export function prepareGoogleIdentity() { return loadGoogleIdentity(); }
