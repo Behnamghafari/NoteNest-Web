@@ -36,6 +36,11 @@ jobs:
           node --check vault-sync-outbox.js
           node --check vault-sync-diff.js
           node --check task-sync.js
+          node --check task-sync-drive.js
+          node --check tasks-ui.js
+          node --check password-manager-crypto.js
+          node --check password-manager-records.js
+          node --check password-manager-sync.js
           node --check sync-scope.js
       - name: Crypto tests
-        run: node --test vault-crypto.test.js vault-snapshot-mapper.test.js vault-sync-store.test.js vault-sync-replay.test.js vault-sync-batch.test.js vault-sync-drive.test.js vault-sync-outbox.test.js vault-sync-diff.test.js task-sync.test.js sync-scope.test.js
+        run: node --test *.test.js
