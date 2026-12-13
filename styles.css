@@ -98,3 +98,6 @@ body.dark{--bg:#1e2420;--surface:#262e29;--surface2:#303a33;--text:#edf0e9;--mut
 .psw-entry-copy small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
 .psw-secret{font-family:monospace;font-size:11px;direction:ltr;unicode-bidi:plaintext}
 @media(max-width:600px){.psw-actions,.psw-folder-create{display:grid}.psw-actions>*,.psw-folder-create>*{width:100%}.psw-entry-row{align-items:flex-start}}
+
+.cache-clear-nav{opacity:.9}
+.cache-clear-nav:hover{background:var(--surface2);color:var(--accent)}
