@@ -404,7 +404,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     const isNewNote=!note;
     if(!note){if(readOnlyMode)return;const now=Date.now();note={id:id(),title:"",content:"",folderId:state.filter==="folder"?state.folderId:null,favorite:false,createdAt:now,updatedAt:now};state.notes.unshift(note);}
     state.activeId=note.id;
-    isViewingNote=!isNewNote&&!readOnlyMode;
+    isViewingNote=!isNewNote;
     $("noteTitle").value=note.title;$("noteContent").value=note.content;
     $("noteTitle").readOnly=readOnlyMode||isViewingNote;
     $("noteContent").readOnly=readOnlyMode||isViewingNote;
@@ -414,7 +414,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     $("editorFolderLabel").textContent=folderName(note.folderId);
     $("editorBackdrop").hidden=false;
     document.body.classList.add("editor-open");
-    $("editNote").hidden=!isViewingNote;
+    $("editNote").hidden=!isViewingNote||readOnlyMode;
     $("editor-mode-switch").hidden=isViewingNote;
     setEditorMode(isViewingNote?"preview":"write");
     $("saveState").textContent="ذخیره‌شده";updateWordCount();
