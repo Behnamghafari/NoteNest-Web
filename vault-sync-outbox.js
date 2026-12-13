@@ -1,5 +1,6 @@
 import { encodeSyncBatch, decodeSyncBatch } from "./vault-sync-batch.js";
 import { publishEncryptedSyncBatch } from "./vault-sync-drive.js";
+import { buildSnapshotChanges } from "./vault-sync-diff.js";
 
 const MAX_CHANGES_PER_BATCH = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,4 +101,20 @@ export async function publishPendingOutbox({
     results.push({ ...result, batchId: entry.batchId, firstSequence: entry.firstSequence });
   }
   return results;
+}
+
+/** Build and encrypt one batch directly from acknowledged/current shared snapshots. */
+export async function prepareSnapshotOutboxBatch({
+  store, deviceId, previousSnapshot, currentSnapshot, vaultKey,
+  now = Date.now(), randomUUID = () => crypto.randomUUID(), encode = encodeSyncBatch
+}) {
+  const changes = buildSnapshotChanges(previousSnapshot, currentSnapshot, { now, randomUUID });
+  if (changes.length === 0) return { status: "unchanged", changes: 0, batch: null };
+  if (changes.length > MAX_CHANGES_PER_BATCH) {
+    throw new RangeError("Shared snapshot has more than 500 changes; split it into ordered batches before enqueueing.");
+  }
+  const prepared = await prepareEncryptedOutboxBatch({
+    store, deviceId, changes, vaultKey, now, randomUUID, encode
+  });
+  return { status: "queued", changes: changes.length, ...prepared };
 }
