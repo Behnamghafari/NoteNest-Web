@@ -67,3 +67,29 @@ test("duplicate folder IDs and invalid override types are rejected", () => {
   ]), /duplicate folder identity/i);
   assert.throws(() => isNoteShared({ folderId: null, syncOverride: "yes" }, []), /syncOverride/i);
 });
+
+
+test("shared export excludes private records and detaches shared children from private parents", () => {
+  const sourceFolders = [
+    { id: "private-root", parentSyncId: null, syncOverride: null, name: "private" },
+    { id: "shared-root", parentSyncId: null, syncOverride: true, name: "shared" },
+    { id: "shared-child", parentSyncId: "shared-root", syncOverride: null, name: "child" },
+    { id: "private-child", parentSyncId: "shared-root", syncOverride: false, name: "private child" },
+    { id: "shared-under-private", parentSyncId: "private-root", syncOverride: true, name: "promoted" }
+  ];
+  const sourceNotes = [
+    { id: "private-note", folderId: null, syncOverride: null, title: "private" },
+    { id: "inherited-note", folderId: "shared-child", syncOverride: null, title: "shared" },
+    { id: "explicit-private-note", folderId: "shared-root", syncOverride: false, title: "private" },
+    { id: "explicit-shared-note", folderId: "private-root", syncOverride: true, title: "promoted" }
+  ];
+  const selected = selectSharedEntities(sourceFolders, sourceNotes);
+  assert.deepEqual(selected.folders.map(folder => folder.id), [
+    "shared-root", "shared-child", "shared-under-private"
+  ]);
+  assert.equal(selected.folders.find(folder => folder.id === "shared-under-private").parentSyncId, null);
+  assert.deepEqual(selected.notes.map(note => note.id), ["inherited-note", "explicit-shared-note"]);
+  assert.equal(selected.notes.find(note => note.id === "explicit-shared-note").folderId, null);
+  assert.equal(sourceFolders.find(folder => folder.id === "shared-under-private").parentSyncId, "private-root");
+  assert.equal(sourceNotes.find(note => note.id === "explicit-shared-note").folderId, "private-root");
+});
