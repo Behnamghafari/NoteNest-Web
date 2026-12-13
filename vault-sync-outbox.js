@@ -69,10 +69,10 @@ export async function prepareEncryptedOutboxBatch({
  * after Drive confirms publication or an identical immutable retry is found.
  */
 export async function publishPendingOutbox({
-  store, folderId, vaultKey, driveStore, decode = decodeSyncBatch
+  store, folderId, vaultKey, driveStore, getAccessToken, decode = decodeSyncBatch
 }) {
   if (!store || typeof store.listOutboxBatches !== "function" ||
-      typeof store.removeOutboxBatch !== "function" || !driveStore) {
+      typeof store.removeOutboxBatch !== "function" || !driveStore || typeof getAccessToken !== "function") {
     throw new TypeError("Outbox publication dependencies are incomplete.");
   }
   const pending = await store.listOutboxBatches();
@@ -85,8 +85,10 @@ export async function publishPendingOutbox({
         batch.lastSequence !== entry.lastSequence) {
       throw new Error("Encrypted outbox metadata does not match its durable index; refusing publication.");
     }
+    const accessToken = getAccessToken();
+    if (typeof accessToken !== "string" || !accessToken) throw new Error("An active Google Drive session is required.");
     const result = await publishEncryptedSyncBatch({
-      accessToken: "active-google-drive-session",
+      accessToken,
       folderId,
       batch,
       encryptedDocument: entry.encryptedDocument,
