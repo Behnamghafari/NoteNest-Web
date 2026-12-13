@@ -1,5 +1,5 @@
-const CACHE = "notenest-preview-v10";
-const CACHE_PREFIX = "notenest-preview-";
+const CACHE = "notenest-behnam-v2";
+const CACHE_PREFIX = "notenest-behnam-";
 const ASSETS = [
   "./",
   "./index.html",
