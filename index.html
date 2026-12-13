@@ -50,6 +50,7 @@
       <nav class="main-nav" aria-label="منوی اصلی">
         <button class="nav-item active" data-filter="all"><span>▤</span> همه یادداشت‌ها <kbd id="allCount">0</kbd></button>
         <button class="nav-item" data-filter="favorite"><span>☆</span> علاقه‌مندی‌ها <kbd id="favoriteCount">0</kbd></button>
+        <button class="nav-item" data-module="tasks"><span>☑</span> کارها</button>
       </nav>
       <div class="side-heading"><span>پوشه‌ها</span><button id="addFolder" aria-label="افزودن پوشه">＋</button></div>
       <div id="folderList" class="folder-list"></div>
@@ -79,6 +80,30 @@
           </button>
           <button class="drive-refresh" id="changeDriveAccount" type="button">تغییر حساب</button>
         </div>
+        <section id="tasksPanel" class="tasks-panel" hidden>
+          <div class="tasks-toolbar">
+            <div><h2>فهرست کارها</h2><p id="taskSyncStatus">ذخیره رمزگذاری‌شده روی این دستگاه</p></div>
+            <div class="tasks-toolbar-actions">
+              <button class="drive-refresh" id="taskSyncButton" type="button">↻ همگام‌سازی</button>
+              <span id="taskCount">۰ کار</span>
+            </div>
+          </div>
+          <div class="task-list-manager">
+            <select id="taskListSelect" aria-label="انتخاب فهرست کارها"></select>
+            <input id="taskNewListName" maxlength="120" placeholder="نام فهرست جدید">
+            <button class="drive-refresh" id="taskAddListButton" type="button">افزودن فهرست</button>
+          </div>
+          <div id="taskListRows" class="task-list-rows"></div>
+          <form id="taskCreateForm" class="task-create-form">
+            <input id="taskNewTitle" maxlength="500" placeholder="عنوان کار جدید" required>
+            <textarea id="taskNewDescription" maxlength="20000" rows="2" placeholder="توضیحات (اختیاری)"></textarea>
+            <div class="task-create-footer">
+              <label>مهلت <input id="taskDueAt" type="date"></label>
+              <button class="new-note" id="taskNewButton" type="submit">＋ افزودن کار</button>
+            </div>
+          </form>
+          <div id="taskRows" class="task-rows"></div>
+        </section>
         <div class="notes-toolbar"><span id="resultCount">۰ یادداشت</span><select id="sortSelect" aria-label="مرتب‌سازی"><option value="updated">آخرین تغییر</option><option value="created">قدیمی‌ترین</option><option value="title">عنوان</option></select></div>
         <div id="notesGrid" class="notes-grid"></div>
         <div id="emptyState" class="empty-state"><div class="empty-icon">✎</div><h2>هنوز یادداشتی اینجا نیست</h2><p>اولین یادداشتت را بساز؛ بقیه‌اش با تو.</p><button class="new-note" id="emptyNewNote">＋ ساخت یادداشت</button></div>
