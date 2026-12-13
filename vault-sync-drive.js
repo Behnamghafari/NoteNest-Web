@@ -23,6 +23,29 @@ export function createSyncBatchFileName(deviceId, firstSequence, lastSequence) {
   return PREFIX + device + "-" + firstSequence + "-" + lastSequence + ".json";
 }
 
+export function selectValidSyncBatchFiles(files) {
+  if (!Array.isArray(files)) throw new TypeError("Drive sync file list must be an array.");
+  const validFiles = [];
+  let ignoredFiles = 0;
+  for (const file of files) {
+    if (typeof file?.name !== "string" || !file.name.startsWith(PREFIX)) continue;
+    try {
+      const parsed = parseSyncBatchFileName(file.name);
+      if (parsed && typeof file.id === "string" && file.id) {
+        validFiles.push({ file, deviceId: parsed.deviceId, first: parsed.firstSequence, last: parsed.lastSequence });
+      } else {
+        ignoredFiles++;
+      }
+    } catch {
+      // Unrelated or legacy files that merely share the prefix must not block
+      // valid Notes batches from being replayed.
+      ignoredFiles++;
+    }
+  }
+  validFiles.sort((a, b) => a.deviceId.localeCompare(b.deviceId) || a.first - b.first);
+  return { validFiles, ignoredFiles };
+}
+
 export function parseSyncBatchFileName(fileName) {
   if (typeof fileName !== "string" || !fileName.startsWith(PREFIX)) return null;
   const match = /^(notenest-sync-v1-)([0-9a-fA-F-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\.json$/.exec(fileName);
