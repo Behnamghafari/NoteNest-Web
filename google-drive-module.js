@@ -1,3 +1,4 @@
+const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const USERINFO_API = "https://openidconnect.googleapis.com/v1/userinfo";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
@@ -5,17 +6,37 @@ let tokenClient;
 let activeToken = null;
 let activeScopes = [];
 let tokenExpiresAt = 0;
+let scriptPromise = null;
 
 /*
- * Google Identity Services is loaded as a normal, blocking script by index.html.
- * This avoids injecting an async script during the OAuth click path. The GIS
- * token popup must be opened synchronously from the user's click gesture.
+ * Load GIS ahead of the actual OAuth click. If the first network request fails,
+ * a later explicit retry creates a fresh script element instead of rechecking
+ * the same failed page state forever.
  */
 function loadGoogleIdentity() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
-  return Promise.reject(new Error(
-    "سرویس ورود گوگل در صفحه بارگذاری نشده است. صفحه را یک‌بار تازه‌سازی کن؛ اگر خطا ماند، دسترسی مرورگر به accounts.google.com را بررسی می‌کنیم."
-  ));
+  if (scriptPromise) return scriptPromise;
+
+  const selector = 'script[data-notenest-google-identity="true"]';
+  scriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = GOOGLE_IDENTITY_SCRIPT;
+    script.async = true;
+    script.dataset.notenestGoogleIdentity = "true";
+    script.addEventListener("load", () => {
+      if (window.google?.accounts?.oauth2) resolve();
+      else reject(new Error("کتابخانه ورود گوگل بارگذاری شد اما سرویس OAuth در دسترس نیست."));
+    }, { once: true });
+    script.addEventListener("error", () => {
+      reject(new Error("بارگذاری سرویس ورود گوگل ناموفق بود. اتصال اینترنت و دسترسی به accounts.google.com را بررسی و دوباره تلاش کن."));
+    }, { once: true });
+    document.head.append(script);
+  }).catch(error => {
+    scriptPromise = null;
+    document.querySelector(selector)?.remove();
+    throw error;
+  });
+  return scriptPromise;
 }
 
 export function prepareGoogleIdentity() { return loadGoogleIdentity(); }
@@ -124,17 +145,23 @@ export async function connectGoogleDrive(clientId, scopes, {
     const restored = restoreSessionToken([requiredDriveScope]);
     if (restored === "scope-upgrade-required") requireConsent = true;
     if (restored === true) {
-    try {
-      const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
-      if (user.email_verified === true && typeof user.email === "string") {
-        return accountDetails(user, tokenExpiresAt, true);
+      try {
+        const user = await readJsonResponse(await request(USERINFO_API, activeToken), "اطلاعات حساب گوگل");
+        if (user.email_verified === true && typeof user.email === "string") {
+          return accountDetails(user, tokenExpiresAt, true);
+        }
+      } catch {
+        // Fall through to an explicit second click after clearing the stale token.
       }
-      // The previous token may predate the email scope. Request an updated
-      // grant interactively rather than showing an unverified/empty identity.
       clearSessionToken();
-    } catch (error) {
-      clearSessionToken();
-      if (!allowInteractive) throw new Error("نشست اتصال گوگل منقضی شده؛ برای اتصال دوباره دکمه را بزن.");
+      if (!allowInteractive) {
+        throw new Error("نشست اتصال گوگل منقضی شده؛ برای اتصال دوباره دکمه را بزن.");
+      }
+      // The user-info request above is asynchronous. Do not try to open the
+      // OAuth popup now: browser user activation may have expired. Ask for a
+      // fresh click; the next call has no stale session to restore and opens
+      // the token popup synchronously.
+      throw new Error("نشست قبلی گوگل قابل بازیابی نبود؛ یک بار دیگر دکمه اتصال را بزن تا انتخاب حساب باز شود.");
     }
   }
   if (!allowInteractive) {
