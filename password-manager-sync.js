@@ -8,30 +8,33 @@ export function validatePasswordManagerSnapshot(snapshot){
     !Array.isArray(snapshot.folders)||!Array.isArray(snapshot.entries)||
     snapshot.folders.length>MAX_FOLDERS||snapshot.entries.length>MAX_ENTRIES)
     throw new TypeError("Invalid or oversized Password Manager snapshot.");
-  const folderIds=snapshot.folders.map(x=>x?.syncId),entryIds=snapshot.entries.map(x=>x?.syncId);
+  // Android Gson omits nullable fields by default; normalize missing nulls before validation/merge.
+  const folders=snapshot.folders.map(item=>({...item,parentSyncId:item?.parentSyncId??null,deletedAt:item?.deletedAt??null}));
+  const entries=snapshot.entries.map(item=>({...item,folderSyncId:item?.folderSyncId??null,deletedAt:item?.deletedAt??null}));
+  const folderIds=folders.map(x=>x?.syncId),entryIds=entries.map(x=>x?.syncId);
   const folderSet=new Set(folderIds);
   if(folderIds.some(x=>typeof x!=="string"||!x)||folderSet.size!==folderIds.length||
     entryIds.some(x=>typeof x!=="string"||!x)||new Set(entryIds).size!==entryIds.length)
     throw new TypeError("Password Manager snapshot contains duplicate or invalid IDs.");
-  for(const folder of snapshot.folders){
+  for(const folder of folders){
     if(typeof folder.encryptedName!=="string"||!folder.encryptedName||
       !(folder.parentSyncId===null||typeof folder.parentSyncId==="string"&&folderSet.has(folder.parentSyncId)))
       throw new TypeError("Invalid Password Manager folder reference.");
   }
-  for(const entry of snapshot.entries){
+  for(const entry of entries){
     if(typeof entry.encryptedPayload!=="string"||!entry.encryptedPayload||
       !(entry.folderSyncId===null||typeof entry.folderSyncId==="string"&&folderSet.has(entry.folderSyncId)))
       throw new TypeError("Invalid Password Manager entry reference.");
   }
-  const byId=new Map(snapshot.folders.map(folder=>[folder.syncId,folder]));
-  for(const folder of snapshot.folders){
+  const byId=new Map(folders.map(folder=>[folder.syncId,folder]));
+  for(const folder of folders){
     const visited=new Set();let parent=folder.parentSyncId;
     while(parent!==null){
       if(parent===folder.syncId||visited.has(parent)) throw new TypeError("Password Manager folder hierarchy contains a cycle.");
       visited.add(parent);parent=byId.get(parent)?.parentSyncId??null;
     }
   }
-  return snapshot;
+  return {...snapshot,folders,entries};
 }
 
 function chooseLatest(local,remote){
@@ -39,7 +42,7 @@ function chooseLatest(local,remote){
   for(const item of [...local,...remote]){
     const current=groups.get(item.syncId);
     if(!current||item.updatedAt>current.updatedAt||
-      item.updatedAt===current.updatedAt&&Number(item.deletedAt!==null)>Number(current.deletedAt!==null))
+      item.updatedAt===current.updatedAt&&Number(item.deletedAt!=null)>Number(current.deletedAt!=null))
       groups.set(item.syncId,item);
   }
   return [...groups.values()];
