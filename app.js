@@ -112,10 +112,12 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
     GoogleDrive.prepareGoogleIdentity().then(() => {
       connectButton.disabled = false;
       updateDriveButton();
+      $("vaultError").hidden = true;
     }).catch(error => {
+      // Keep the failure visible and make the next click an explicit retry.
       connectButton.disabled = false;
-      updateDriveButton();
-      showToast(error?.message || "آماده‌سازی ورود گوگل ناموفق بود.");
+      connectButton.textContent = "تلاش دوباره برای بارگذاری ورود گوگل";
+      gateError(error?.message || "آماده‌سازی ورود گوگل ناموفق بود.");
     });
     updateDriveAccountDisplay(null, "در حال بازیابی نشست امن…");
 
@@ -950,12 +952,33 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
 
   $("driveConnect").addEventListener("click", async () => {
     const button = $("driveConnect");
+    // Loading Google Identity asynchronously inside the OAuth click loses
+    // the browser's user-activation grant and can silently block the popup.
+    // Retry loading on this click, then ask for a second click to start OAuth.
+    if (!window.google?.accounts?.oauth2) {
+      button.disabled = true;
+      button.textContent = "در حال بارگذاری سرویس ورود گوگل…";
+      $("vaultError").hidden = true;
+      try {
+        await GoogleDrive.prepareGoogleIdentity();
+        button.textContent = "سرویس آماده است؛ برای انتخاب حساب دوباره بزن";
+        gateError("سرویس ورود گوگل آماده شد. یک‌بار دیگر «اتصال به گوگل‌درایو» را بزن تا پنجره انتخاب حساب باز شود.");
+      } catch (error) {
+        button.textContent = "تلاش دوباره برای بارگذاری ورود گوگل";
+        gateError(error?.message || "بارگذاری سرویس ورود گوگل ناموفق بود.");
+      } finally {
+        button.disabled = false;
+      }
+      return;
+    }
+
     button.disabled = true;
+    $("vaultError").hidden = true;
     try {
       await loadDriveVault({ silent: false });
       if (!$("vaultUnlockForm").hidden) showToast("اتصال برقرار شد؛ خزانه آمادهٔ بازشدن است.");
     } catch (error) {
-      showToast(error?.message || "اتصال به گوگل‌درایو ناموفق بود.");
+      gateError(error?.message || "اتصال به گوگل‌درایو ناموفق بود.");
       updateDriveButton();
     } finally {
       button.disabled = false;
