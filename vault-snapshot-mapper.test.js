@@ -52,3 +52,15 @@ test("legacy Android notes receive compatible unlocked defaults", () => {
   assert.equal(restored.lockIterations, 600000);
   assert.equal(restored.fontSize, null);
 });
+
+
+test("snapshot mapping preserves browser sync scope and treats Android snapshot records as shared", () => {
+  const androidRecord = {
+    syncId: "123e4567-e89b-42d3-a456-426614174001", title: "Android", content: "shared",
+    folderSyncId: null, isFavorite: false, createdAt: 1, updatedAt: 2
+  };
+  assert.equal(noteFromSnapshot(androidRecord).syncOverride, true);
+  const browserRecord = { ...androidRecord, syncOverride: false };
+  assert.equal(noteFromSnapshot(browserRecord).syncOverride, false);
+  assert.equal(noteToSnapshot(noteFromSnapshot(browserRecord)).syncOverride, false);
+});
