@@ -102,6 +102,17 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
     $("driveConnect").hidden=false;
     if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
     updateDriveButton();
+    const connectButton = $("driveConnect");
+    connectButton.disabled = true;
+    connectButton.textContent = "در حال آماده‌سازی اتصال گوگل…";
+    GoogleDrive.prepareGoogleIdentity().then(() => {
+      connectButton.disabled = false;
+      updateDriveButton();
+    }).catch(error => {
+      connectButton.disabled = false;
+      updateDriveButton();
+      showToast(error?.message || "آماده‌سازی ورود گوگل ناموفق بود.");
+    });
     updateDriveAccountDisplay(null, "در حال بازیابی نشست امن…");
 
     // Restore the encrypted local copy before OAuth. An expired Drive token
