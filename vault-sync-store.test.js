@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeEntityRevisionKey, validateSequenceRange } from "./vault-sync-store.js";
+import { makeEntityRevisionKey, validateSequenceRange, syncDatabaseName } from "./vault-sync-store.js";
 
 test("sequence ranges are positive, ordered and inclusive", () => {
   assert.equal(validateSequenceRange(1, 1), 1);
@@ -16,4 +16,11 @@ test("revision keys are stable and type-scoped", () => {
   assert.notEqual(makeEntityRevisionKey("note", id), makeEntityRevisionKey("folder", id));
   assert.throws(() => makeEntityRevisionKey("task", id), /Unsupported/);
   assert.throws(() => makeEntityRevisionKey("note", "bad-id"), /Invalid/);
+});
+
+
+test("sync database names are isolated by account namespace", () => {
+  assert.notEqual(syncDatabaseName("account-a"), syncDatabaseName("account-b"));
+  assert.equal(syncDatabaseName("ABC123"), "notenest.web.sync.v1.abc123");
+  assert.throws(() => syncDatabaseName("../shared"), /namespace/);
 });
