@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { decryptSnapshot, encryptSnapshot, mergeSnapshots } from "./task-sync.js";
+import { createTaskSnapshotFileName, parseTaskSnapshotFileName, synchronizeTaskSnapshots } from "./task-sync-drive.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const list = {
@@ -86,4 +87,68 @@ test("Tasks tie-break matches Android Gson null omission and HTML-safe JSON", ()
     revisionDeviceId: "same-device", revisionChangeId: "same-change"
   }]);
   assert.equal(mergeSnapshots("device-web", [htmlSafe, plain]).tasks[0].title, "<x>");
+});
+
+
+test("Tasks Drive filenames preserve the Android device-owned naming contract", () => {
+  const name = createTaskSnapshotFileName("device.web-1");
+  assert.equal(name, "notenest-task-state-v1-device.web-1.json");
+  assert.deepEqual(parseTaskSnapshotFileName(name), { deviceId: "device.web-1", fileName: name });
+  assert.equal(parseTaskSnapshotFileName("unrelated.json"), null);
+  assert.throws(() => parseTaskSnapshotFileName("notenest-task-state-v1-../bad.json"));
+});
+
+test("Tasks Drive sync merges remote devices and uploads only the current device snapshot", async () => {
+  const key = new Uint8Array(32).fill(0x31);
+  const remote = snapshot("android-device", [list], [{
+    ...task, title: "از اندروید", updatedAt: 25,
+    revisionDeviceId: "android-device", revisionChangeId: "android-change"
+  }]);
+  const remoteBytes = await encryptSnapshot(remote, key);
+  const files = [{ id: "android-file", name: "notenest-task-state-v1-android-device.json" }];
+  const uploads = [];
+  const driveStore = {
+    async listEncryptedTaskSnapshots(token, folderId) {
+      assert.equal(token, "active-token"); assert.equal(folderId, "notenest-folder"); return files;
+    },
+    async downloadEncryptedTaskSnapshot(token, fileId) {
+      assert.equal(fileId, "android-file"); return remoteBytes.slice();
+    },
+    async uploadEncryptedTaskSnapshot(token, folderId, fileName, bytes) {
+      uploads.push({ token, folderId, fileName, snapshot: await decryptSnapshot(bytes, key) });
+      return { id: "web-file", name: fileName };
+    }
+  };
+  const local = snapshot("web-device", [list], [task]);
+  const result = await synchronizeTaskSnapshots({
+    accessToken: "active-token", folderId: "notenest-folder", vaultKey: key,
+    deviceId: "web-device", driveStore, localSnapshot: local, now: 100,
+    randomUUID: () => "00000000-0000-4000-8000-000000000001"
+  });
+  assert.equal(result.remoteDevices, 1);
+  assert.equal(result.uploaded, true);
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].fileName, "notenest-task-state-v1-web-device.json");
+  assert.equal(uploads[0].snapshot.tasks[0].title, "از اندروید");
+  assert.equal(files[0].id, "android-file");
+});
+
+test("Tasks Drive sync rejects duplicate device snapshots before uploading", async () => {
+  const key = new Uint8Array(32).fill(0x22);
+  let uploaded = false;
+  const driveStore = {
+    async listEncryptedTaskSnapshots() {
+      return [
+        { id: "one", name: "notenest-task-state-v1-android-device.json" },
+        { id: "two", name: "notenest-task-state-v1-android-device.json" }
+      ];
+    },
+    async downloadEncryptedTaskSnapshot() { throw new Error("Should not download duplicates."); },
+    async uploadEncryptedTaskSnapshot() { uploaded = true; }
+  };
+  await assert.rejects(() => synchronizeTaskSnapshots({
+    accessToken: "active-token", folderId: "notenest-folder", vaultKey: key,
+    deviceId: "web-device", driveStore, localSnapshot: snapshot("web-device")
+  }), /duplicate Tasks snapshots/i);
+  assert.equal(uploaded, false);
 });
