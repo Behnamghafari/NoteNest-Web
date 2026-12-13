@@ -1,4 +1,4 @@
-const CACHE = "notenest-web-v7";
+const CACHE = "notenest-web-v8";
 const ASSETS = [
   "./",
   "./index.html",
