@@ -1,6 +1,23 @@
 import { compareSyncRevision } from "./vault-sync-batch.js";
 import { makeEntityRevisionKey, validateSequenceRange } from "./vault-sync-store.js";
 
+/**
+ * Select only immutable remote batches that this browser has not acknowledged.
+ * The current device's changes are already present in its local snapshot.
+ */
+export function selectPendingBatchFiles(entries, cursors, localDeviceId) {
+  if (!Array.isArray(entries) || !(cursors instanceof Map) ||
+      typeof localDeviceId !== "string" || !localDeviceId) {
+    throw new TypeError("Invalid incremental sync selection input.");
+  }
+  return entries.filter(entry =>
+    entry && typeof entry.deviceId === "string" &&
+    entry.deviceId !== localDeviceId &&
+    Number.isSafeInteger(entry.last) && entry.last > 0 &&
+    entry.last >= (cursors.get(entry.deviceId)?.nextSequence ?? 1)
+  );
+}
+
 function assertBatch(batch) {
   if (!batch || typeof batch.deviceId !== "string" || !batch.deviceId ||
       typeof batch.batchId !== "string" || !batch.batchId) throw new TypeError("Invalid remote batch identity.");
