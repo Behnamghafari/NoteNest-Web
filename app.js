@@ -774,7 +774,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
 
     const store = await openSyncStore({ namespace: syncNamespaceForAccount(driveAccountFingerprint) });
     try {
-      await store.getOrCreateDeviceId();
+      const localDeviceId = await store.getOrCreateDeviceId();
       const cursors = new Map();
       for (const entry of batchFiles) {
         if (!cursors.has(entry.deviceId)) {
@@ -784,9 +784,14 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
 
       // Never download or decrypt immutable batches already acknowledged locally.
       const pendingFiles = batchFiles.filter(entry =>
+        entry.deviceId !== localDeviceId &&
         entry.last >= (cursors.get(entry.deviceId)?.nextSequence ?? 1)
       );
       const batches = [];
+      if (pendingFiles.length) {
+        setDriveSyncStatus("دریافت " + fa.format(pendingFiles.length) +
+          " بستهٔ جدید از " + fa.format(batchFiles.length) + " بسته…");
+      }
       // A small bounded pool avoids hundreds of serial HTTP round trips while
       // keeping Drive and browser crypto workloads under control.
       for (let offset = 0; offset < pendingFiles.length; offset += 4) {
