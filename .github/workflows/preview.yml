@@ -30,6 +30,7 @@ jobs:
           node --check vault-sync-replay.js
           node --check drive-config.js
           node --check google-drive.js
+          node --check google-drive-module.js
           node --check session-vault.js
           node --check vault-sync-batch.js
           node --check task-sync.js
