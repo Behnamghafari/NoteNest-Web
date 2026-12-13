@@ -120,6 +120,20 @@ export async function openSyncStore({
       return row || { deviceId, nextSequence: 1 };
     },
 
+    async rollbackOutboxSequences({ firstSequence, lastSequence }) {
+      validateSequenceRange(firstSequence, lastSequence);
+      const tx = transaction([STORES.meta, STORES.outbox], "readwrite");
+      const done = transactionDone(tx);
+      const meta = tx.objectStore(STORES.meta);
+      const counter = await requestResult(meta.get("nextOutboxSequence"));
+      const rows = await requestResult(tx.objectStore(STORES.outbox).getAll());
+      const canRollback = counter?.value === lastSequence + 1 &&
+        !rows.some(row => row.firstSequence >= firstSequence);
+      if (canRollback) meta.put({ key: "nextOutboxSequence", value: firstSequence });
+      await done;
+      return canRollback;
+    },
+
     async commitRemoteBatch({ deviceId, batchId, firstSequence, lastSequence, revisions = [], appliedAt = Date.now() }) {
       if (typeof deviceId !== "string" || !deviceId) throw new TypeError("deviceId is required.");
       if (typeof batchId !== "string" || !batchId) throw new TypeError("batchId is required.");
