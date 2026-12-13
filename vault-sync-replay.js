@@ -28,6 +28,7 @@ export async function replayRemoteBatches({
   }
 
   const summary = { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
+  const eligible = [];
   for (const [deviceId, deviceBatches] of [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     deviceBatches.sort((a, b) => a.firstSequence - b.firstSequence);
     let cursor = await store.getCursor(deviceId);
@@ -44,43 +45,54 @@ export async function replayRemoteBatches({
         throw new Error("Gap in remote batch sequence for device " + deviceId +
           ": expected " + cursor.nextSequence + ", received " + batch.firstSequence + ".");
       }
+      eligible.push({ deviceId, batch, revisions: [] });
+      cursor = { deviceId, nextSequence: batch.lastSequence + 1 };
+    }
+  }
 
-      const staged = new Map();
-      let changedState = false;
-      for (const change of batch.changes) {
+  // Resolve cross-batch dependencies before persisting a snapshot. Folder
+  // records are applied first, so notes never need to be persisted while
+  // their referenced folders are still waiting in another device's batch.
+  const staged = new Map();
+  for (const entityType of ["folder", "note"]) {
+    for (const entry of eligible) {
+      for (const change of entry.batch.changes) {
+        if (change.entityType !== entityType) continue;
         const entityKey = makeEntityRevisionKey(change.entityType, change.entitySyncId);
-        const stagedRecord = staged.get(entityKey);
-        const storedRecord = stagedRecord ?? await store.getRevisionRecord(entityKey);
+        const current = staged.get(entityKey) ?? await store.getRevisionRecord(entityKey);
         const baseline = baselineRevisions.get(entityKey);
-        const currentRevision = storedRecord?.revision ?? baseline ?? null;
+        const currentRevision = current?.revision ?? baseline ?? null;
         if (currentRevision && compareSyncRevision(change.revision, currentRevision) <= 0) {
           summary.ignoredChanges++;
           continue;
         }
         await applyChange(change);
-        changedState = true;
-        staged.set(entityKey, {
+        const revisionRecord = {
           entityKey,
           revision: change.revision,
           tombstone: change.operation === "delete"
-        });
+        };
+        staged.set(entityKey, revisionRecord);
+        entry.revisions.push(revisionRecord);
         summary.appliedChanges++;
       }
-
-      // Persist the encrypted snapshot before advancing the cursor. If the tab
-      // crashes between these steps, replay is safe and idempotent.
-      if (changedState) await persistState();
-      const committed = await store.commitRemoteBatch({
-        deviceId,
-        batchId: batch.batchId,
-        firstSequence: batch.firstSequence,
-        lastSequence: batch.lastSequence,
-        revisions: [...staged.values()]
-      });
-      cursor = { deviceId, nextSequence: committed.nextSequence };
-      if (committed.status === "duplicate") summary.skippedBatches++;
-      else summary.appliedBatches++;
     }
+  }
+
+  // Persist the complete dependency-resolved state before advancing any
+  // durable cursor. If persistence fails, every remote batch remains replayable.
+  if (summary.appliedChanges) await persistState();
+
+  for (const entry of eligible) {
+    const committed = await store.commitRemoteBatch({
+      deviceId: entry.deviceId,
+      batchId: entry.batch.batchId,
+      firstSequence: entry.batch.firstSequence,
+      lastSequence: entry.batch.lastSequence,
+      revisions: entry.revisions
+    });
+    if (committed.status === "duplicate") summary.skippedBatches++;
+    else summary.appliedBatches++;
   }
   return summary;
 }
