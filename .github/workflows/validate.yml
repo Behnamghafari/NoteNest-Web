@@ -2,7 +2,7 @@ name: Validate NoteNest Web
 
 on:
   push:
-    branches: [feat/web-cross-device-sync]
+    branches: [main, feat/web-cross-device-sync]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -31,6 +31,7 @@ jobs:
           node --check drive-config.test.js
           node --check google-drive.js
           node --check session-vault.js
+          node --check vault-local-store.js
           node --check vault-sync-batch.js
           node --check vault-sync-drive.js
           node --check vault-sync-outbox.js
