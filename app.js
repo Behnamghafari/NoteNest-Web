@@ -813,7 +813,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       }
 
       if (!batches.length) {
-        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0, downloadedBatches: 0 };
+        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles, downloadedBatches: 0 };
       }
 
       const runReplay = async () => {
@@ -974,7 +974,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     });
     updateDriveAccountDisplay(account,
       "همگام شد · " + fa.format(state.notes.length) + " یادداشت · " +
-      fa.format(files.filter(file => file.name.startsWith("notenest-sync-v1-")).length) + " بسته · " +
+      fa.format(summary.knownBatches ?? 0) + " بسته معتبر · " +
       fa.format(outboxSummary.changes) + " تغییر ارسالی · " + fa.format(totalSeconds) + " ثانیه" +
       " · فقط یادداشت‌ها");
     if (!quiet) {
