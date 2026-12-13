@@ -1,0 +1,4 @@
+import test from "node:test";import assert from "node:assert/strict";import {parseMarkdown} from "./markdown-renderer.js";
+test("parses Markdown headings, emphasis, lists and fenced code",()=>{const b=parseMarkdown("# عنوان\n\n**متن مهم** و `inline`\n\n- اول\n- دوم\n\n```js\nconst x = 1;\nconsole.log(x);\n```");assert.equal(b[0].type,"heading");assert.equal(b[1].type,"paragraph");assert.equal(b[2].type,"list");assert.deepEqual(b[3],{type:"codeBlock",language:"js",text:"const x = 1;\nconsole.log(x);"});});
+test("fenced code preserves whitespace and literal Markdown",()=>{const code="  **literal**\n\tconst x = 1;";assert.equal(parseMarkdown("```\n"+code+"\n```")[0].text,code);});
+test("supports ordered lists, quotes, and horizontal rules",()=>{const b=parseMarkdown("1. one\n2. two\n\n> quoted\n\n---");assert.equal(b[0].ordered,true);assert.equal(b[1].type,"blockquote");assert.equal(b[2].type,"hr");});

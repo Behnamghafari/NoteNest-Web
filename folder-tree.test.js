@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {buildFolderTree,getFolderPath} from "./folder-tree.js";
+test("nested folders preserve hierarchy and full paths",()=>{const f=[{id:"child",name:"فرزند",parentSyncId:"root"},{id:"root",name:"ریشه",parentSyncId:null},{id:"grand",name:"نوه",parentSyncId:"child"}];assert.deepEqual(buildFolderTree(f).map(x=>[x.folder.id,x.depth]),[["root",0],["child",1],["grand",2]]);assert.equal(getFolderPath("grand",f),"ریشه / فرزند / نوه");});
+test("orphaned and cyclic folders remain visible without recursion",()=>{const f=[{id:"a",name:"الف",parentSyncId:"b"},{id:"b",name:"ب",parentSyncId:"a"},{id:"x",name:"یتیم",parentSyncId:"missing"}];assert.equal(buildFolderTree(f).length,3);});
