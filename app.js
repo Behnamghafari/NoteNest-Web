@@ -48,7 +48,11 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   async function writeEncryptedVault() {
     if(!vaultKey) throw new Error("خزانه هنوز باز نشده است.");
     const bytes=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSnapshot());
-    localStorage.setItem(VAULT_STORAGE_KEY,new TextDecoder().decode(bytes));
+    const encryptedDocument=new TextDecoder().decode(bytes);
+    localStorage.setItem(VAULT_STORAGE_KEY,encryptedDocument);
+    if(driveAccountFingerprint) {
+      localStorage.setItem(ACCOUNT_VAULT_PREFIX+driveAccountFingerprint,encryptedDocument);
+    }
   }
   function persist() {
     if(!vaultKey)return;
@@ -146,6 +150,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       await writeEncryptedVault();
       if (driveSnapshotModifiedTime) {
         localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, driveSnapshotModifiedTime);
+        if(driveAccountFingerprint) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,driveSnapshotModifiedTime);
       }
       // Commit the candidate Google account only after cryptographic unlock and
       // remote replay have both succeeded. Failed attempts never pin an account.
@@ -416,7 +421,10 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   });
 
   const DRIVE_ACCOUNT_KEY = "notenest.web.drive-account.v1";
+  const ACCOUNT_VAULT_PREFIX = "notenest.web.vault.account.";
+  const ACCOUNT_MODIFIED_PREFIX = "notenest.web.drive-snapshot-modified.account.";
   const driveAccountBinding = createDriveAccountBinding(localStorage, DRIVE_ACCOUNT_KEY);
+  let driveAccountFingerprint = null;
   let driveFolderId = null;
   async function applyRemoteBatches(key) {
     const batchFiles = driveFiles
@@ -441,7 +449,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
 
     if (!batches.length) return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
 
-    const store = await openSyncStore();
+    const store = await openSyncStore({ namespace: driveAccountFingerprint || "unbound" });
     try {
       await store.getOrCreateDeviceId();
       const runReplay = async () => {
@@ -529,6 +537,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     if (boundFingerprint && boundFingerprint !== account.accountFingerprint) {
       throw new Error("حساب گوگل فعال با حسابی که این خزانه را باز کرده متفاوت است؛ برای محافظت از داده‌ها، تازه‌سازی متوقف شد.");
     }
+    driveAccountFingerprint = account.accountFingerprint;
 
     updateDriveAccountDisplay(account, "اتصال برقرار · دریافت تغییرات…");
     const rootFolder = await GoogleDrive.findNoteNestFolder();
@@ -564,6 +573,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     render();
     if (remoteModifiedTime) {
       localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, remoteModifiedTime);
+      localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,remoteModifiedTime);
     }
     if (!boundFingerprint) driveAccountBinding.stage(account.accountFingerprint);
     driveAccountBinding.commit();
@@ -582,7 +592,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
     const bound = driveAccountBinding.getBoundFingerprint();
     button.textContent = bound ? "☁ اتصال دوباره به گوگل درایو" : "☁ اتصال به گوگل درایو";
   }
-  async function loadDriveVault({ silent = false } = {}) {
+  async function loadDriveVault({ silent = false, forceAccountSelection = false } = {}) {
     let stage = "آماده‌سازی اتصال";
     try {
       if (!GOOGLE_CLIENT_ID) throw new Error("شناسه OAuth وب در drive-config.js تنظیم نشده است.");
@@ -590,8 +600,23 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       const account = await GoogleDrive.connectGoogleDrive(
         GOOGLE_CLIENT_ID,
         GOOGLE_DRIVE_SCOPES,
-        { prompt: "", reuseSession: true, allowInteractive: !silent }
+        { prompt: forceAccountSelection ? "select_account" : "", reuseSession: !forceAccountSelection, allowInteractive: !silent }
       );
+      const previousFingerprint = driveAccountBinding.getBoundFingerprint();
+      driveAccountFingerprint = account.accountFingerprint;
+      const scopedVaultKey = ACCOUNT_VAULT_PREFIX+driveAccountFingerprint;
+      if(!localStorage.getItem(scopedVaultKey) && previousFingerprint === driveAccountFingerprint) {
+        const legacyVault = localStorage.getItem(VAULT_STORAGE_KEY);
+        if(legacyVault) localStorage.setItem(scopedVaultKey,legacyVault);
+        const legacyModified = localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+        if(legacyModified) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,legacyModified);
+      }
+      const accountVault = localStorage.getItem(scopedVaultKey);
+      if(accountVault) localStorage.setItem(VAULT_STORAGE_KEY,accountVault);
+      else localStorage.removeItem(VAULT_STORAGE_KEY);
+      const accountModified = localStorage.getItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint);
+      if(accountModified) localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY,accountModified);
+      else localStorage.removeItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
       updateDriveAccountDisplay(account, "حساب گوگل تأیید شد · در حال خواندن یادداشت‌ها…");
       // This is only a candidate until the user successfully unlocks the vault.
       // A stale or previously failed binding must not block account recovery.
@@ -660,6 +685,53 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
       throw new Error(diagnostic);
     }
   }
+  $("changeDriveAccount").addEventListener("click", async () => {
+    if(!window.confirm("حساب گوگل عوض شود؟ نسخهٔ رمزگذاری‌شدهٔ حساب فعلی حفظ می‌شود و برای حساب جدید باید خزانهٔ همان حساب را باز کنی.")) return;
+    const button=$("changeDriveAccount");
+    button.disabled=true;
+    try {
+      await saveQueue;
+      if(driveAccountFingerprint) {
+        const encrypted=localStorage.getItem(VAULT_STORAGE_KEY);
+        if(encrypted) localStorage.setItem(ACCOUNT_VAULT_PREFIX+driveAccountFingerprint,encrypted);
+        const modified=localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+        if(modified) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,modified);
+      }
+      clearTimeout(saveTimer);
+      vaultKey?.fill(0); vaultKey=null;
+      passwordWrappedKey=null; recoveryWrappedKey=null; pendingSetup=null;
+      pendingSnapshotDocumentText=null; driveFiles=[]; driveFolderId=null;
+      driveSnapshotModifiedTime=null; driveAccountFingerprint=null; activeDriveAccount=null;
+      state.notes=[]; state.folders=[]; state.activeId=null; state.folderId=null; state.filter="all";
+      await SessionVault.clearSessionVaultKey();
+      GoogleDrive.disconnectGoogleDrive();
+      driveAccountBinding.discard();
+      localStorage.removeItem(DRIVE_ACCOUNT_KEY);
+      localStorage.removeItem(DRIVE_ACCOUNT_INFO_KEY);
+      localStorage.removeItem(VAULT_STORAGE_KEY);
+      localStorage.removeItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+      document.querySelector(".app-shell").hidden=true;
+      $("vaultGate").hidden=false;
+      $("vaultUnlockForm").hidden=true;
+      $("vaultSetupForm").hidden=true;
+      $("vaultRecoveryStep").hidden=true;
+      $("vaultError").hidden=true;
+      $("driveConnect").hidden=false;
+      $("driveConnect").disabled=false;
+      $("driveConnect").textContent="انتخاب حساب گوگل";
+      $("vaultGateTitle").textContent="تغییر حساب گوگل";
+      $("vaultGateDescription").textContent="حساب جدید را انتخاب کن؛ اطلاعات حساب قبلی به حساب جدید منتقل نمی‌شود.";
+      await loadDriveVault({silent:false,forceAccountSelection:true});
+      if(!$("vaultUnlockForm").hidden) showToast("حساب جدید متصل شد؛ رمز خزانهٔ همان حساب را وارد کن.");
+    } catch(error) {
+      gateError(error?.message || "تغییر حساب گوگل انجام نشد.");
+      $("driveConnect").hidden=false;
+      $("driveConnect").disabled=false;
+    } finally {
+      button.disabled=false;
+    }
+  });
+
   $("refreshDrive").addEventListener("click", async () => {
     const button = $("refreshDrive");
     button.disabled = true;
