@@ -91,7 +91,22 @@ export function selectSharedEntities(folders, notes) {
   if (!Array.isArray(notes)) throw new TypeError("notes must be an array.");
   const sharedFolders = folders.filter(folder => isFolderSharedById(folder.id, byId));
   const sharedIds = new Set(sharedFolders.map(folder => folder.id));
-  const selectedFolders = sharedFolders.map(folder => ({
+  const orderedFolders = [];
+  const visited = new Set();
+  const visiting = new Set();
+  function visitSharedFolder(folder) {
+    if (visited.has(folder.id)) return;
+    if (visiting.has(folder.id)) throw new TypeError("Shared folder hierarchy contains a cycle.");
+    visiting.add(folder.id);
+    if (folder.parentSyncId != null && sharedIds.has(folder.parentSyncId)) {
+      visitSharedFolder(byId.get(folder.parentSyncId));
+    }
+    visiting.delete(folder.id);
+    visited.add(folder.id);
+    orderedFolders.push(folder);
+  }
+  sharedFolders.forEach(visitSharedFolder);
+  const selectedFolders = orderedFolders.map(folder => ({
     ...folder,
     parentSyncId: folder.parentSyncId != null && sharedIds.has(folder.parentSyncId)
       ? folder.parentSyncId : null
