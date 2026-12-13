@@ -488,7 +488,19 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
             if (index < 0) state.folders.push(item); else state.folders[index] = item;
           }
         },
-        persistState: async () => { await writeEncryptedVault(); }
+        persistState: async () => {
+          // A folder deletion can arrive before an older note update from
+          // another device. Match Android's delete behavior by detaching
+          // references that no longer resolve after the full replay.
+          const folderIds = new Set(state.folders.map(folder => folder.id));
+          for (const note of state.notes) {
+            if (note.folderId != null && !folderIds.has(note.folderId)) note.folderId = null;
+          }
+          for (const folder of state.folders) {
+            if (folder.parentSyncId != null && !folderIds.has(folder.parentSyncId)) folder.parentSyncId = null;
+          }
+          await writeEncryptedVault();
+        }
         });
       };
 
