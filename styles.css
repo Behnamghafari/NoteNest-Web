@@ -138,3 +138,14 @@ body.editor-open{overflow:hidden}
 .markdown-preview{width:100%;max-width:100%;}
 @media(min-width:621px){.editor-header{padding-inline:clamp(20px,4vw,56px)}.editor-body{padding-top:38px;padding-bottom:38px}.title-input{font-size:30px}.markdown-preview{font-size:16px;line-height:2.15}}
 @media(max-width:620px){.editor-body{padding:22px 20px}.editor-header{padding-inline:14px}}
+
+
+/* Flush-left accordion folder navigation */
+.folder-list{display:grid;gap:3px}
+.folder-row{display:flex;align-items:center;gap:3px;min-width:0}
+.folder-toggle{flex:0 0 27px;width:27px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:15px;display:grid;place-items:center;cursor:pointer}
+.folder-toggle:not(:disabled):hover{background:var(--accent-soft);color:var(--accent)}
+.folder-toggle:disabled{cursor:default;opacity:.22}
+.folder-row .folder-item{flex:1;min-width:0;width:0;padding:10px 8px;gap:8px}
+.folder-row .folder-item .folder-symbol{flex:0 0 16px;text-align:center}
+.folder-row .folder-item .folder-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
