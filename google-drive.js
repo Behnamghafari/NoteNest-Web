@@ -147,6 +147,10 @@ export async function connectGoogleDrive(clientId, scopes, {
       callback: async response => {
         if (response.error) return reject(new Error(response.error_description || response.error));
         const grantedScopes = String(response.scope || "").split(/\s+/).filter(Boolean);
+        if (typeof response.access_token !== "string" || !response.access_token) {
+          clearSessionToken();
+          return reject(new Error("گوگل توکن دسترسی معتبری برنگرداند."));
+        }
         if (!grantedScopes.includes(requiredDriveScope)) {
           clearSessionToken();
           return reject(new Error("گوگل دسترسی محدود Drive را تأیید نکرد. اتصال را دوباره انجام بده و مجوز فایل‌های NoteNest را بپذیر."));
