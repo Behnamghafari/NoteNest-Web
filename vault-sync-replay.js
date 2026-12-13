@@ -82,10 +82,12 @@ export async function replayRemoteBatches({
   // durable cursor. If persistence fails, every remote batch remains replayable.
   if (summary.appliedChanges) await persistState();
 
-  // Commit the final winning revision per entity after all batch cursors have
-  // been durably persisted. This prevents commit order across devices from
-  // replacing a newer winner with an older revision.
-  if (eligible.length && staged.size) eligible[eligible.length - 1].revisions = [...staged.values()];
+  // Store every staged winning revision in the first eligible batch commit.
+  // If a later per-device cursor commit fails, already-committed cursors must
+  // never get ahead of the revision records needed to resolve future replays.
+  // The snapshot is persisted before this point, so a retry can safely skip
+  // already-applied changes while advancing the remaining cursors.
+  if (eligible.length && staged.size) eligible[0].revisions = [...staged.values()];
   for (const entry of eligible) {
     const committed = await store.commitRemoteBatch({
       deviceId: entry.deviceId,
