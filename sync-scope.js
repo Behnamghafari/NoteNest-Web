@@ -81,3 +81,24 @@ export function sharedParentSyncId(folderId, folders) {
   const folder = byId.get(folderId);
   return folder && isFolderSharedById(folderId, byId) ? folder.id : null;
 }
+
+
+// Produces a detached, Android-compatible view containing only shared records.
+// A shared child of a private folder is promoted to the shared root, matching
+// Android's sharedParentSyncId behavior.
+export function selectSharedEntities(folders, notes) {
+  const byId = indexFolders(folders);
+  if (!Array.isArray(notes)) throw new TypeError("notes must be an array.");
+  const sharedFolders = folders.filter(folder => isFolderSharedById(folder.id, byId));
+  const sharedIds = new Set(sharedFolders.map(folder => folder.id));
+  const selectedFolders = sharedFolders.map(folder => ({
+    ...folder,
+    parentSyncId: folder.parentSyncId != null && sharedIds.has(folder.parentSyncId)
+      ? folder.parentSyncId : null
+  }));
+  const selectedNotes = notes.filter(note => isNoteShared(note, folders)).map(note => ({
+    ...note,
+    folderId: note.folderId != null && sharedIds.has(note.folderId) ? note.folderId : null
+  }));
+  return { folders: selectedFolders, notes: selectedNotes };
+}
