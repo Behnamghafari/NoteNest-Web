@@ -423,9 +423,19 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
   const DRIVE_ACCOUNT_KEY = "notenest.web.drive-account.v1";
   const ACCOUNT_VAULT_PREFIX = "notenest.web.vault.account.";
   const ACCOUNT_MODIFIED_PREFIX = "notenest.web.drive-snapshot-modified.account.";
+  const LEGACY_SYNC_OWNER_KEY = "notenest.web.sync.legacy-owner.v1";
   const driveAccountBinding = createDriveAccountBinding(localStorage, DRIVE_ACCOUNT_KEY);
   let driveAccountFingerprint = null;
   let driveFolderId = null;
+  function syncNamespaceForAccount(fingerprint) {
+    if(!fingerprint) return "unbound";
+    let legacyOwner=localStorage.getItem(LEGACY_SYNC_OWNER_KEY);
+    if(!legacyOwner) {
+      localStorage.setItem(LEGACY_SYNC_OWNER_KEY,fingerprint);
+      legacyOwner=fingerprint;
+    }
+    return legacyOwner===fingerprint ? "default" : fingerprint;
+  }
   async function applyRemoteBatches(key) {
     const batchFiles = driveFiles
       .filter(file => file.name.startsWith("notenest-sync-v1-"))
@@ -449,7 +459,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
 
     if (!batches.length) return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
 
-    const store = await openSyncStore({ namespace: driveAccountFingerprint || "unbound" });
+    const store = await openSyncStore({ namespace: syncNamespaceForAccount(driveAccountFingerprint) });
     try {
       await store.getOrCreateDeviceId();
       const runReplay = async () => {
@@ -603,6 +613,9 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
         { prompt: forceAccountSelection ? "select_account" : "", reuseSession: !forceAccountSelection, allowInteractive: !silent }
       );
       const previousFingerprint = driveAccountBinding.getBoundFingerprint();
+      if(previousFingerprint && !localStorage.getItem(LEGACY_SYNC_OWNER_KEY)) {
+        localStorage.setItem(LEGACY_SYNC_OWNER_KEY,previousFingerprint);
+      }
       driveAccountFingerprint = account.accountFingerprint;
       const scopedVaultKey = ACCOUNT_VAULT_PREFIX+driveAccountFingerprint;
       if(!localStorage.getItem(scopedVaultKey) && previousFingerprint === driveAccountFingerprint) {
