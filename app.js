@@ -87,7 +87,7 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
     $("noteTitle").readOnly=readOnlyMode;
     $("noteContent").readOnly=readOnlyMode;
     $("noteFolder").disabled=readOnlyMode;
-    setHeading();render();updateDriveAccountDisplay(null,"نشست امن مرورگر");
+    setActiveModule("notes");updateDriveAccountDisplay(null,"نشست امن مرورگر");
   }
   function gateError(message){$("vaultError").textContent=message;$("vaultError").hidden=false;}
   function showSetup(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=true;$("vaultRecoveryStep").hidden=true;$("vaultGateTitle").textContent="خزانه آماده نیست";$("vaultGateDescription").textContent="ساخت کلید و خزانه فقط از طریق برنامهٔ اندروید NoteNest انجام می‌شود. پس از ساخت خزانه در اندروید، با همان حساب گوگل دوباره متصل شو."; }
@@ -333,7 +333,7 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
     document.querySelectorAll("[data-module]").forEach(b=>b.classList.toggle("active",b.dataset.module==="notes"));
   }
   function setActiveModule(module) {
-    state.activeModule=module==="tasks"?"tasks":"notes";
+    state.activeModule=module==="tasks"?"tasks":module==="passwords"?"passwords":"notes";
     const notes=state.activeModule==="notes";
     $("notesToolbar").hidden=!notes;
     $("notesGrid").hidden=!notes;
