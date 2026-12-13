@@ -1016,9 +1016,9 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       let sessionKey = null;
       stage = "بازیابی نشست رمزگشایی قبلی";
       try {
-        sessionKey = await SessionVault.restoreSessionVaultKey();
+        sessionKey = await SessionVault.restoreSessionVaultKey(driveAccountFingerprint);
       } catch {
-        await SessionVault.clearSessionVaultKey();
+        await SessionVault.clearSessionVaultKey(driveAccountFingerprint);
       }
       if (sessionKey) {
         try {
@@ -1027,7 +1027,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
           showToast("نشست قبلی بازیابی شد؛ نیازی به ورود دوباره نیست.");
           return;
         } catch {
-          await SessionVault.clearSessionVaultKey();
+          await SessionVault.clearSessionVaultKey(driveAccountFingerprint);
           showUnlock();
           gateError("بازیابی نشست قبلی ناموفق بود؛ دوباره رمز خزانه را وارد کن.");
         }
