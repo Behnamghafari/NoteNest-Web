@@ -1,11 +1,11 @@
-const INLINE = new RegExp(String.raw\`(?<code>\\x60[^\\x60]+\\x60)|(?<link>\\[[^\\]]+\\]\\([^)]+\\))|(?<strong>\\*\\*[^*]+\\*\\*)|(?<strong2>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\\*[^*]+\\*)|(?<em2>_[^_]+_)\`, "g");
+const INLINE = new RegExp("(?<code>\\\\x60[^\\\\x60]+\\\\x60)|(?<link>\\\\[[^\\\\]]+\\\\]\\\\([^)]+\\\\))|(?<strong>\\\\*\\\\*[^*]+\\\\*\\\\*)|(?<strong2>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\\\\*[^*]+\\\\*)|(?<em2>_[^_]+_)", "g");
 function parseInline(text){
  const result=[];let last=0,match;INLINE.lastIndex=0;
  while((match=INLINE.exec(text))){
   if(match.index>last)result.push({type:"text",text:text.slice(last,match.index)});
   const g=match.groups;
   if(g.code)result.push({type:"code",text:g.code.slice(1,-1)});
-  else if(g.link){const pair=g.link.match(/^\\[([^\\]]+)\\]\\(([^)]+)\\)$/);result.push({type:"link",text:pair[1],url:pair[2]});}
+  else if(g.link){const inner=g.link.slice(1,-1),cut=inner.lastIndexOf("](");result.push({type:"link",text:inner.slice(0,cut),url:inner.slice(cut+2,-1)});}
   else if(g.strong)result.push({type:"strong",children:parseInline(g.strong.slice(2,-2))});
   else if(g.strong2)result.push({type:"strong",children:parseInline(g.strong2.slice(2,-2))});
   else if(g.del)result.push({type:"del",children:parseInline(g.del.slice(2,-2))});
