@@ -67,7 +67,55 @@ test("replay advances durable cursor and skips already consumed batches", async 
   assert.equal(saves, 1);
 });
 
-test("replay rejects sequence gaps and overlaps", async () => {
+
+test("replay applies folders from later device batches before dependent notes", async () => {
+  const store = fakeStore();
+  const folderId = "b1234567-1234-4234-8234-123456789abc";
+  const noteId = "c1234567-1234-4234-8234-123456789abc";
+  const folderDevice = "device-z";
+  const noteDevice = "device-a";
+  const folderChangeId = "d1234567-1234-4234-8234-123456789abc";
+  const noteChangeId = "e1234567-1234-4234-8234-123456789abc";
+  const folderBatch = {
+    deviceId: folderDevice, batchId: "folder-batch", firstSequence: 1, lastSequence: 1,
+    changes: [{
+      changeId: folderChangeId, sequence: 1, entityType: "folder", entitySyncId: folderId,
+      operation: "upsert", revision: { updatedAt: 10, deviceId: folderDevice, changeId: folderChangeId },
+      payload: { syncId: folderId, name: "پوشه", parentSyncId: null, createdAt: 1, updatedAt: 10 }
+    }]
+  };
+  const noteBatch = {
+    deviceId: noteDevice, batchId: "note-batch", firstSequence: 1, lastSequence: 1,
+    changes: [{
+      changeId: noteChangeId, sequence: 1, entityType: "note", entitySyncId: noteId,
+      operation: "upsert", revision: { updatedAt: 20, deviceId: noteDevice, changeId: noteChangeId },
+      payload: { syncId: noteId, title: "یادداشت", content: "", folderSyncId: folderId,
+        isFavorite: false, createdAt: 2, updatedAt: 20 }
+    }]
+  };
+  const state = { folders: new Set(), notes: [] };
+  let saves = 0;
+  const result = await replayRemoteBatches({
+    batches: [noteBatch, folderBatch],
+    store,
+    applyChange: async change => {
+      if (change.entityType === "folder") state.folders.add(change.entitySyncId);
+      else {
+        assert.equal(state.folders.has(change.payload.folderSyncId), true);
+        state.notes.push(change.entitySyncId);
+      }
+    },
+    persistState: async () => {
+      saves++;
+      assert.equal(state.folders.has(folderId), true);
+      assert.equal(state.notes.includes(noteId), true);
+    }
+  });
+  assert.equal(result.appliedBatches, 2);
+  assert.equal(result.appliedChanges, 2);
+  assert.equal(saves, 1);
+});
+\ntest("replay rejects sequence gaps and overlaps", async () => {
   await assert.rejects(() => replayRemoteBatches({
     batches: [batch("device-a", 2, [rev("change-2", 20)])],
     store: fakeStore(), applyChange: async () => {}, persistState: async () => {}
