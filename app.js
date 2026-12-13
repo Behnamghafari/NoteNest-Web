@@ -10,6 +10,7 @@ import { replayRemoteBatches } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 import { createTasksController } from "./tasks-ui.js";
+import { createPasswordManagerController } from "./password-manager-ui.js";
 
 (() => {
   "use strict";
@@ -21,7 +22,7 @@ import { createTasksController } from "./tasks-ui.js";
   const DRIVE_SNAPSHOT_MODIFIED_KEY = "notenest.web.drive-snapshot-modified.v1";
   const state = { notes: [], folders: [], filter: "all", activeModule: "notes", folderId: null, activeId: null, dirty: false, dark: false };
   let vaultKey = null, passwordWrappedKey = null, recoveryWrappedKey = null, saveQueue = Promise.resolve();
-  let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [], tasksController = null;
+  let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [], tasksController = null, passwordManagerController = null;
   let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
   let saveTimer = null, toastTimer = null;
@@ -317,11 +318,12 @@ import { createTasksController } from "./tasks-ui.js";
     });
   }
   function setHeading() {
-    if(state.activeModule==="tasks"){
-      $("pageTitle").textContent="کارها";
-      $("pageSubtitle").textContent="فهرست‌ها و کارها بین دستگاه‌ها همگام می‌شوند.";
+    if(state.activeModule==="tasks" || state.activeModule==="passwords"){
+      const tasks=state.activeModule==="tasks";
+      $("pageTitle").textContent=tasks?"کارها":"گاوصندوق";
+      $("pageSubtitle").textContent=tasks?"فهرست‌ها و کارها بین دستگاه‌ها همگام می‌شوند.":"مدیریت رمزگذاری‌شده حساب‌ها و گذرواژه‌ها.";
       document.querySelectorAll("[data-filter]").forEach(b=>b.classList.remove("active"));
-      document.querySelectorAll("[data-module]").forEach(b=>b.classList.toggle("active",b.dataset.module==="tasks"));
+      document.querySelectorAll("[data-module]").forEach(b=>b.classList.toggle("active",b.dataset.module===state.activeModule));
       return;
     }
     const folder=state.folders.find(f=>f.id===state.folderId);
@@ -336,9 +338,12 @@ import { createTasksController } from "./tasks-ui.js";
     $("notesToolbar").hidden=!notes;
     $("notesGrid").hidden=!notes;
     $("emptyState").hidden=!notes||state.notes.length>0;
-    $("tasksPanel").hidden=notes;
+    $("tasksPanel").hidden=state.activeModule!=="tasks";
+    $("passwordManagerPanel").hidden=state.activeModule!=="passwords";
     setHeading();
-    if(notes)render();else tasksController?.render();
+    if(notes)render();
+    else if(state.activeModule==="tasks")tasksController?.render();
+    else passwordManagerController?.render();
   }
   function renderFolderOptions(selected="") {
     const select=$("noteFolder");select.replaceChildren();
@@ -470,6 +475,7 @@ import { createTasksController } from "./tasks-ui.js";
     readOnlyMode=true;
     vaultKey?.fill(0);vaultKey=null;state.notes=[];state.folders=[];
     tasksController?.clear();
+    passwordManagerController?.lock();
     await SessionVault.clearSessionVaultKey();
     document.querySelector(".app-shell").hidden=true;$("vaultGate").hidden=false;showUnlock();
     $("vaultSecret").value="";$("vaultRecoverySecret").value="";
@@ -484,6 +490,13 @@ import { createTasksController } from "./tasks-ui.js";
   let driveFolderId = null;
   tasksController = createTasksController({
     root:$("tasksPanel"),
+    getVaultKey:()=>vaultKey,
+    getFolderId:()=>driveFolderId,
+    getAccountFingerprint:()=>driveAccountFingerprint,
+    googleDrive:GoogleDrive
+  });
+  passwordManagerController = createPasswordManagerController({
+    root:$("passwordManagerPanel"),
     getVaultKey:()=>vaultKey,
     getFolderId:()=>driveFolderId,
     getAccountFingerprint:()=>driveAccountFingerprint,
@@ -703,6 +716,10 @@ import { createTasksController } from "./tasks-ui.js";
     let taskSyncSummary=null;
     try { taskSyncSummary=await tasksController.sync(); }
     catch(error) { $("taskSyncStatus").textContent="همگام‌سازی کارها ناموفق · نسخه محلی حفظ شد"; showToast("یادداشت‌ها همگام شدند، اما همگام‌سازی کارها انجام نشد: "+(error?.message||"خطا")); }
+    if(passwordManagerController.isUnlocked()){
+      try { await passwordManagerController.sync(); }
+      catch(error) { showToast("یادداشت‌ها و کارها همگام شدند، اما گاوصندوق همگام نشد: "+(error?.message||"خطا")); }
+    }
     // Refresh the visible list after remote batches update the in-memory state.
     setHeading();
     render();
@@ -840,11 +857,12 @@ import { createTasksController } from "./tasks-ui.js";
       clearTimeout(saveTimer);
       readOnlyMode=true;
       tasksController?.clear();
+      passwordManagerController?.lock();
       vaultKey?.fill(0); vaultKey=null;
       passwordWrappedKey=null; recoveryWrappedKey=null; pendingSetup=null;
       pendingSnapshotDocumentText=null; driveFiles=[]; driveFolderId=null;
       driveSnapshotModifiedTime=null; driveAccountFingerprint=null; activeDriveAccount=null;
-      state.notes=[]; state.folders=[]; state.activeId=null; state.folderId=null; state.filter="all";
+      state.notes=[]; state.folders=[]; state.activeId=null; state.folderId=null; state.filter="all"; state.activeModule="notes";
       await SessionVault.clearSessionVaultKey();
       GoogleDrive.disconnectGoogleDrive();
       driveAccountBinding.discard();
