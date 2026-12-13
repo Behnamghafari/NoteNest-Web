@@ -11,6 +11,8 @@ import { selectSharedEntities } from "./sync-scope.js";
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
+import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
+import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-1";
 
 (() => {
   "use strict";
@@ -25,7 +27,7 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
   let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [], tasksController = null, passwordManagerController = null;
   let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
-  let saveTimer = null, toastTimer = null;
+  let saveTimer = null, toastTimer = null, editorMode = "write";
 
   function loadPreferences() {
     try { state.dark = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || "{}").dark === true; } catch { state.dark = false; }
@@ -321,7 +323,7 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
   function setDriveSyncStatus(status) {
     $("driveSyncStatus").textContent = status;
   }
-  function folderName(folderId) { return state.folders.find(f => f.id === folderId)?.name || "بدون پوشه"; }
+  function folderName(folderId) { return folderId ? (getFolderPath(folderId,state.folders) || "بدون پوشه") : "بدون پوشه"; }
   function visibleNotes() {
     let notes = [...state.notes];
     if (state.filter === "favorite") notes = notes.filter(n => n.favorite);
@@ -336,14 +338,18 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
     $("allCount").textContent = fa.format(state.notes.length);
     $("favoriteCount").textContent = fa.format(state.notes.filter(n=>n.favorite).length);
     $("folderList").replaceChildren();
-    state.folders.forEach(folder => {
-      const b = document.createElement("button"); b.className = "folder-item" + (state.filter==="folder" && state.folderId===folder.id ? " active" : "");
-      const icon = document.createElement("span"); icon.textContent = "▱";
-      const name = document.createElement("span"); name.textContent = folder.name;
-      const count = document.createElement("small"); count.className="folder-count"; count.textContent=fa.format(state.notes.filter(n=>n.folderId===folder.id).length);
-      b.append(icon,name,count); b.addEventListener("click",()=>{state.filter="folder";state.folderId=folder.id;setHeading();render();closeSidebar();});
+    for (const {folder,depth} of buildFolderTree(state.folders)) {
+      const b=document.createElement("button");
+      b.className="folder-item"+(state.filter==="folder"&&state.folderId===folder.id?" active":"");
+      b.style.paddingRight=(12+depth*16)+"px";
+      b.setAttribute("aria-level",String(depth+1));
+      const icon=document.createElement("span");icon.textContent=depth?"↳":"▱";
+      const name=document.createElement("span");name.textContent=folder.name;
+      const count=document.createElement("small");count.className="folder-count";count.textContent=fa.format(state.notes.filter(n=>n.folderId===folder.id).length);
+      b.append(icon,name,count);
+      b.addEventListener("click",()=>{state.filter="folder";state.folderId=folder.id;setHeading();render();closeSidebar();});
       $("folderList").append(b);
-    });
+    }
     const notes = visibleNotes(); $("notesGrid").replaceChildren();
     $("resultCount").textContent = fa.format(notes.length) + " یادداشت";
     $("emptyState").hidden = state.activeModule !== "notes" || notes.length > 0;
@@ -369,7 +375,7 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
       return;
     }
     const folder=state.folders.find(f=>f.id===state.folderId);
-    $("pageTitle").textContent=state.filter==="favorite"?"علاقه‌مندی‌ها":state.filter==="folder"?(folder?.name||"پوشه"):"همه یادداشت‌ها";
+    $("pageTitle").textContent=state.filter==="favorite"?"علاقه‌مندی‌ها":state.filter==="folder"?(getFolderPath(folder?.id,state.folders)||"پوشه"):"همه یادداشت‌ها";
     $("pageSubtitle").textContent=state.filter==="favorite"?"یادداشت‌هایی که نشان‌دار کرده‌ای.":"فکرهایت را اینجا نگه دار.";
     document.querySelectorAll("[data-filter]").forEach(b=>b.classList.toggle("active",b.dataset.filter===state.filter));
     document.querySelectorAll("[data-module]").forEach(b=>b.classList.toggle("active",b.dataset.module==="notes"));
@@ -390,18 +396,26 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
   function renderFolderOptions(selected="") {
     const select=$("noteFolder");select.replaceChildren();
     const none=document.createElement("option");none.value="";none.textContent="بدون پوشه";select.append(none);
-    state.folders.forEach(f=>{const o=document.createElement("option");o.value=f.id;o.textContent=f.name;select.append(o);});
+    for(const {folder,depth} of buildFolderTree(state.folders)){const o=document.createElement("option");o.value=folder.id;o.textContent="　".repeat(depth)+folder.name;select.append(o);}
     select.value=selected||"";
   }
   function openEditor(noteId=null) {
     let note=state.notes.find(n=>n.id===noteId);
     if(!note){if(readOnlyMode)return;const now=Date.now();note={id:id(),title:"",content:"",folderId:state.filter==="folder"?state.folderId:null,favorite:false,createdAt:now,updatedAt:now};state.notes.unshift(note);}
-    state.activeId=note.id;$("noteTitle").value=note.title;$("noteContent").value=note.content;
+    state.activeId=note.id;editorMode="write";$("noteTitle").value=note.title;$("noteContent").value=note.content;
+    $("noteContent").hidden=false;$("markdownPreview").hidden=true;$("editorWriteMode").classList.add("active");$("editorPreviewMode").classList.remove("active");
     $("noteTitle").readOnly=readOnlyMode;$("noteContent").readOnly=readOnlyMode;$("noteFolder").disabled=readOnlyMode;
     renderFolderOptions(note.folderId);$("favoriteNote").textContent=note.favorite?"★":"☆";
     $("deleteNote").style.visibility=note.title||note.content?"visible":"hidden";
     $("editorFolderLabel").textContent=folderName(note.folderId);$("editorBackdrop").hidden=false;
     $("saveState").textContent="ذخیره‌شده";updateWordCount();setTimeout(()=>$("noteTitle").focus(),30);
+  }
+  function setEditorMode(mode) {
+    editorMode=mode==="preview"?"preview":"write";
+    const preview=editorMode==="preview";
+    $("noteContent").hidden=preview;$("markdownPreview").hidden=!preview;
+    $("editorWriteMode").classList.toggle("active",!preview);$("editorPreviewMode").classList.toggle("active",preview);
+    if(preview)renderMarkdown($("noteContent").value,$("markdownPreview"));else $("noteContent").focus();
   }
   function closeEditor() {
     if(!readOnlyMode)commitEditor();$("editorBackdrop").hidden=true;state.activeId=null;render();
@@ -430,7 +444,8 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
   }
   function addFolder() {
     if(readOnlyMode)return;
-    askDialog("ساخت پوشه","نامی برای پوشه جدید انتخاب کن.","نام پوشه");
+    const nested=state.filter==="folder"&&state.folderId;
+    askDialog(nested?"ساخت زیرپوشه":"ساخت پوشه",nested?"زیرپوشه داخل مسیر انتخاب‌شده ساخته می‌شود.":"نامی برای پوشه جدید انتخاب کن.","نام پوشه");
   }
   function deleteActive() {
     if(readOnlyMode)return;
@@ -450,13 +465,15 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
       state.notes=state.notes.filter(n=>n.id!==note.id);persist();$("editorBackdrop").hidden=true;state.activeId=null;render();showToast("یادداشت حذف شد.");
     }else{
       const name=$("dialogInput").value.trim();if(!name)return;
-      if(state.folders.some(f=>f.name.trim()===name)){showToast("این پوشه از قبل وجود دارد.");return;}
-      const now=Date.now();state.folders.push({id:id(),name,parentSyncId:null,createdAt:now,updatedAt:now,syncOverride:null});persist();render();showToast("پوشه ساخته شد.");
+      const parentSyncId=state.filter==="folder"?state.folderId:null;
+      if(state.folders.some(f=>f.name.trim()===name&&(f.parentSyncId??null)===parentSyncId)){showToast("پوشه‌ای با این نام در این مسیر وجود دارد.");return;}
+      const now=Date.now(),folderId=id();state.folders.push({id:folderId,name,parentSyncId,createdAt:now,updatedAt:now,syncOverride:null});state.filter="folder";state.folderId=folderId;persist();setHeading();render();showToast(parentSyncId?"زیرپوشه ساخته شد.":"پوشه ساخته شد.");
     }
   });
   $("closeEditor").addEventListener("click",closeEditor);
   $("editorBackdrop").addEventListener("click",e=>{if(e.target===$("editorBackdrop"))closeEditor();});
   $("noteTitle").addEventListener("input",scheduleSave);$("noteContent").addEventListener("input",scheduleSave);
+  $("editorWriteMode").addEventListener("click",()=>setEditorMode("write"));$("editorPreviewMode").addEventListener("click",()=>setEditorMode("preview"));
   $("noteFolder").addEventListener("change",scheduleSave);
   $("favoriteNote").addEventListener("click",()=>{if(readOnlyMode)return;const n=state.notes.find(x=>x.id===state.activeId);if(!n)return;n.favorite=!n.favorite;$("favoriteNote").textContent=n.favorite?"★":"☆";commitEditor();render();});
   $("deleteNote").addEventListener("click",deleteActive);
