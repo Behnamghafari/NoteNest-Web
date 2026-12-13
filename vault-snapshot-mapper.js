@@ -34,8 +34,7 @@ export function noteToSnapshot(note) {
     lockSalt: note.lockSalt ?? null,
     lockHash: note.lockHash ?? null,
     lockIterations: note.lockIterations ?? DEFAULT_LOCK_ITERATIONS,
-    fontSize: note.fontSize ?? null,
-    syncOverride: note.syncOverride ?? null
+    fontSize: note.fontSize ?? null
   };
 }
 
