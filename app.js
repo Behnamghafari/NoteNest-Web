@@ -766,31 +766,52 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     const batchFiles = driveFiles
       .filter(file => file.name.startsWith("notenest-sync-v1-"))
       .map(file => {
-        const match = /^notenest-sync-v1-([0-9a-f-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\.json$/i.exec(file.name);
+        const match = /^notenest-sync-v1-([0-9a-f-]{36})-([1-9][0-9]*)-([1-9][0-9]*)\\.json$/i.exec(file.name);
         if (!match) throw new Error("نام یکی از فایل‌های همگام‌سازی معتبر نیست: " + file.name);
         return { file, deviceId: match[1].toLowerCase(), first: Number(match[2]), last: Number(match[3]) };
       })
       .sort((a,b) => a.deviceId.localeCompare(b.deviceId) || a.first-b.first);
 
-    const batches = [];
-    for (const entry of batchFiles) {
-      const bytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(entry.file.id));
-      const batch = await SyncBatch.decodeSyncBatch(bytes, key);
-      if (batch.deviceId.toLowerCase() !== entry.deviceId ||
-          batch.firstSequence !== entry.first || batch.lastSequence !== entry.last) {
-        throw new Error("مشخصات بسته با نام فایل همخوانی ندارد.");
-      }
-      batches.push(batch);
-    }
-
-    if (!batches.length) return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
-
     const store = await openSyncStore({ namespace: syncNamespaceForAccount(driveAccountFingerprint) });
     try {
       await store.getOrCreateDeviceId();
+      const cursors = new Map();
+      for (const entry of batchFiles) {
+        if (!cursors.has(entry.deviceId)) {
+          cursors.set(entry.deviceId, await store.getCursor(entry.deviceId));
+        }
+      }
+
+      // Never download or decrypt immutable batches already acknowledged locally.
+      const pendingFiles = batchFiles.filter(entry =>
+        entry.last >= (cursors.get(entry.deviceId)?.nextSequence ?? 1)
+      );
+      const batches = [];
+      // A small bounded pool avoids hundreds of serial HTTP round trips while
+      // keeping Drive and browser crypto workloads under control.
+      for (let offset = 0; offset < pendingFiles.length; offset += 4) {
+        const group = pendingFiles.slice(offset, offset + 4);
+        const decoded = await Promise.all(group.map(async entry => {
+          const bytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(entry.file.id));
+          try {
+            const batch = await SyncBatch.decodeSyncBatch(bytes, key);
+            if (batch.deviceId.toLowerCase() !== entry.deviceId ||
+                batch.firstSequence !== entry.first || batch.lastSequence !== entry.last) {
+              throw new Error("مشخصات بسته با نام فایل همخوانی ندارد.");
+            }
+            return batch;
+          } finally {
+            bytes.fill(0);
+          }
+        }));
+        batches.push(...decoded);
+      }
+
+      if (!batches.length) {
+        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
+      }
+
       const runReplay = async () => {
-        // Rehydrate the most recently persisted browser snapshot only when its
-        // wrapped-key identity matches the Drive vault currently being opened.
         const baselineRevisions = new Map();
         for (const note of state.notes) {
           baselineRevisions.set(makeEntityRevisionKey("note", note.id), {
@@ -803,53 +824,48 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
           });
         }
         return replayRemoteBatches({
-        batches,
-        store,
-        baselineRevisions,
-        applyChange: async change => {
-          if (change.operation === "delete") {
-            if (change.entityType === "note") {
-              state.notes = state.notes.filter(note => note.id !== change.entitySyncId);
-            } else {
-              state.folders = state.folders.filter(folder => folder.id !== change.entitySyncId);
-              state.notes.forEach(note => { if (note.folderId === change.entitySyncId) note.folderId = null; });
-              state.folders.forEach(folder => { if (folder.parentSyncId === change.entitySyncId) folder.parentSyncId = null; });
+          batches,
+          store,
+          baselineRevisions,
+          applyChange: async change => {
+            if (change.operation === "delete") {
+              if (change.entityType === "note") {
+                state.notes = state.notes.filter(note => note.id !== change.entitySyncId);
+              } else {
+                state.folders = state.folders.filter(folder => folder.id !== change.entitySyncId);
+                state.notes.forEach(note => { if (note.folderId === change.entitySyncId) note.folderId = null; });
+                state.folders.forEach(folder => { if (folder.parentSyncId === change.entitySyncId) folder.parentSyncId = null; });
+              }
+              return;
             }
-            return;
-          }
 
-          const payload = change.payload;
-          if (change.entityType === "note") {
-            const index = state.notes.findIndex(note => note.id === payload.syncId);
-            const item = noteFromSyncPayload(payload);
-            if (index < 0) state.notes.push(item); else state.notes[index] = item;
-          } else {
-            const index = state.folders.findIndex(folder => folder.id === payload.syncId);
-            const item = {
-              id: payload.syncId, name: payload.name, parentSyncId: payload.parentSyncId ?? null,
-              createdAt: payload.createdAt, updatedAt: payload.updatedAt, syncOverride: true
-            };
-            if (index < 0) state.folders.push(item); else state.folders[index] = item;
+            const payload = change.payload;
+            if (change.entityType === "note") {
+              const index = state.notes.findIndex(note => note.id === payload.syncId);
+              const item = noteFromSyncPayload(payload);
+              if (index < 0) state.notes.push(item); else state.notes[index] = item;
+            } else {
+              const index = state.folders.findIndex(folder => folder.id === payload.syncId);
+              const item = {
+                id: payload.syncId, name: payload.name, parentSyncId: payload.parentSyncId ?? null,
+                createdAt: payload.createdAt, updatedAt: payload.updatedAt, syncOverride: true
+              };
+              if (index < 0) state.folders.push(item); else state.folders[index] = item;
+            }
+          },
+          persistState: async () => {
+            const folderIds = new Set(state.folders.map(folder => folder.id));
+            for (const note of state.notes) {
+              if (note.folderId != null && !folderIds.has(note.folderId)) note.folderId = null;
+            }
+            for (const folder of state.folders) {
+              if (folder.parentSyncId != null && !folderIds.has(folder.parentSyncId)) folder.parentSyncId = null;
+            }
+            await writeEncryptedVault();
           }
-        },
-        persistState: async () => {
-          // A folder deletion can arrive before an older note update from
-          // another device. Match Android's delete behavior by detaching
-          // references that no longer resolve after the full replay.
-          const folderIds = new Set(state.folders.map(folder => folder.id));
-          for (const note of state.notes) {
-            if (note.folderId != null && !folderIds.has(note.folderId)) note.folderId = null;
-          }
-          for (const folder of state.folders) {
-            if (folder.parentSyncId != null && !folderIds.has(folder.parentSyncId)) folder.parentSyncId = null;
-          }
-          await writeEncryptedVault();
-        }
         });
       };
 
-      // The Web Locks API prevents two tabs from persisting competing snapshots
-      // while advancing the same durable remote cursors.
       if (!navigator.locks?.request) {
         throw new Error("برای همگام‌سازی امن، مرورگر باید از قفل چندتبّه پشتیبانی کند؛ تب‌های دیگر را ببند و دوباره تلاش کن.");
       }
