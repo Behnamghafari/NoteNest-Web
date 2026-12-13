@@ -720,6 +720,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES,
       { prompt: "", reuseSession: true, allowInteractive: false }
     );
+    finishStage("googleAuth");
     const boundFingerprint = driveAccountBinding.getBoundFingerprint();
     if (boundFingerprint && boundFingerprint !== account.accountFingerprint) {
       throw new Error("حساب گوگل فعال با خزانهٔ بازشده یکسان نیست؛ همگام‌سازی متوقف شد.");
@@ -814,7 +815,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       }
 
       if (!batches.length) {
-        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0 };
+        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0, downloadedBatches: 0 };
       }
 
       const runReplay = async () => {
@@ -879,13 +880,20 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       if (summary.appliedBatches || summary.skippedBatches) {
         showToast(fa.format(summary.appliedBatches) + " بستهٔ جدید اعمال شد.");
       }
-      return summary;
+      return { ...summary, downloadedBatches: pendingFiles.length };
     } finally {
       store.close();
     }
   }
   async function refreshDriveData({ silent = false, quiet = false } = {}) {
     if (!vaultKey) throw new Error("خزانه باز نیست؛ ابتدا آن را باز کن.");
+    const syncStartedAt = performance.now();
+    const stageTimes = {};
+    let stageStartedAt = syncStartedAt;
+    const finishStage = name => {
+      stageTimes[name] = Math.round(performance.now() - stageStartedAt);
+      stageStartedAt = performance.now();
+    };
     const account = await GoogleDrive.connectGoogleDrive(
       GOOGLE_CLIENT_ID,
       GOOGLE_DRIVE_SCOPES,
@@ -898,11 +906,15 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     driveAccountFingerprint = account.accountFingerprint;
 
     updateDriveAccountDisplay(account, "اتصال برقرار · دریافت تغییرات…");
+    finishStage("accountCheck");
     const rootFolder = await GoogleDrive.findNoteNestFolder();
     if (!rootFolder) throw new Error("پوشهٔ NoteNest در Google Drive پیدا نشد.");
+    finishStage("findFolder");
     driveFolderId = rootFolder.id;
     const outboxSummary = await publishLocalNotesChanges();
+    finishStage("publishLocal");
     const files = await GoogleDrive.listNoteNestFiles(rootFolder.id);
+    finishStage("listDriveFiles");
     const vaultCandidates = files.filter(file => file.name === "vault-v1.json");
     const vaultFile = vaultCandidates.find(file => file.mimeType === "application/json");
     if (!vaultFile) throw new Error("فایل معتبر vault-v1.json در پوشهٔ NoteNest پیدا نشد.");
@@ -923,12 +935,14 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       await storeLocalVaultDocument(text, driveAccountFingerprint);
     }
 
+    finishStage("downloadVaultSnapshot");
     driveFiles = files;
     const remoteSnapshotChanged = Boolean(
       !savedModifiedTime || !remoteModifiedTime || savedModifiedTime !== remoteModifiedTime
     );
     driveSnapshotModifiedTime = remoteModifiedTime;
     const summary = await applyRemoteBatches(vaultKey);
+    finishStage("replayNotes");
     // Replay persists when it actually applies remote batches. A changed
     // vault-v1 snapshot also needs a local encrypted checkpoint; otherwise an
     // unchanged refresh should not re-encrypt the entire vault twice.
@@ -936,13 +950,16 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       await writeEncryptedVault();
       await saveAcknowledgedNotesCheckpoint();
     }
+    finishStage("persistNotes");
     let taskSyncSummary=null;
     try { taskSyncSummary=await tasksController.sync(); }
+    finally { finishStage("syncTasks"); }
     catch(error) { $("taskSyncStatus").textContent="همگام‌سازی کارها ناموفق · نسخه محلی حفظ شد"; showToast("یادداشت‌ها همگام شدند، اما همگام‌سازی کارها انجام نشد: "+(error?.message||"خطا")); }
     if(passwordManagerController.isUnlocked()){
       try { await passwordManagerController.sync(); }
       catch(error) { showToast("یادداشت‌ها و کارها همگام شدند، اما گاوصندوق همگام نشد: "+(error?.message||"خطا")); }
     }
+    finishStage("syncPasswordManager");
     // Refresh the visible list after remote batches update the in-memory state.
     setHeading();
     render();
@@ -952,14 +969,24 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
     if (!boundFingerprint) driveAccountBinding.stage(account.accountFingerprint);
     driveAccountBinding.commit();
+    const totalSeconds = Math.round((performance.now() - syncStartedAt) / 1000);
+    stageTimes.total = Math.round(performance.now() - syncStartedAt);
+    console.info("[NoteNest sync timing]", {
+      ...stageTimes,
+      driveFiles: files.length,
+      knownNoteBatches: files.filter(file => file.name.startsWith("notenest-sync-v1-")).length,
+      downloadedNoteBatches: summary.downloadedBatches,
+      appliedNoteChanges: summary.appliedChanges
+    });
     updateDriveAccountDisplay(account,
       "همگام شد · " + fa.format(state.notes.length) + " یادداشت · " +
       fa.format(files.filter(file => file.name.startsWith("notenest-sync-v1-")).length) + " بسته · " +
-      fa.format(outboxSummary.changes) + " تغییر ارسالی" +
+      fa.format(outboxSummary.changes) + " تغییر ارسالی · " + fa.format(totalSeconds) + " ثانیه" +
       (taskSyncSummary ? " · " + fa.format(taskSyncSummary.remoteDevices) + " دستگاه Tasks" : ""));
     if (!quiet) {
       showToast("همگام‌سازی انجام شد؛ " + fa.format(outboxSummary.changes) +
-        " تغییر ارسال و " + fa.format(summary.appliedChanges) + " تغییر دریافت شد.");
+        " تغییر ارسال و " + fa.format(summary.appliedChanges) + " تغییر دریافت شد · " +
+        fa.format(totalSeconds) + " ثانیه.");
     }
     return summary;
   }
