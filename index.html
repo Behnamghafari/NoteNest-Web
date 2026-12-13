@@ -51,6 +51,7 @@
         <button class="nav-item active" data-filter="all"><span>▤</span> همه یادداشت‌ها <kbd id="allCount">0</kbd></button>
         <button class="nav-item" data-filter="favorite"><span>☆</span> علاقه‌مندی‌ها <kbd id="favoriteCount">0</kbd></button>
         <button class="nav-item" data-module="tasks"><span>☑</span> کارها</button>
+        <button class="nav-item" data-module="passwords"><span>▣</span> گاوصندوق</button>
       </nav>
       <div class="side-heading"><span>پوشه‌ها</span><button id="addFolder" aria-label="افزودن پوشه">＋</button></div>
       <div id="folderList" class="folder-list"></div>
@@ -103,6 +104,31 @@
             </div>
           </form>
           <div id="taskRows" class="task-rows"></div>
+        </section>
+        <section id="passwordManagerPanel" class="password-manager-panel" hidden>
+          <div class="psw-toolbar">
+            <div><h2>گاوصندوق</h2><p id="pswStatus">برای دسترسی، اطلاعات امنیتی را از Drive دریافت کن.</p></div>
+          </div>
+          <section id="passwordManagerLocked" class="psw-lock-card">
+            <p>برای بازکردن گاوصندوق به رمز مستقل آن نیاز داری. این رمز فقط در مرورگر استفاده می‌شود و به سرور ارسال نمی‌شود.</p>
+            <button class="drive-refresh" id="pswLoadMetadataButton" type="button">دریافت اطلاعات امنیتی از Drive</button>
+            <input id="pswMasterPassword" type="password" autocomplete="current-password" placeholder="رمز مستقل گاوصندوق" disabled>
+            <button class="new-note" id="pswUnlockButton" type="button" disabled>باز کردن گاوصندوق</button>
+          </section>
+          <section id="passwordManagerUnlocked" class="psw-unlocked" hidden>
+            <div class="psw-actions">
+              <select id="pswFolderSelect" aria-label="انتخاب پوشه گاوصندوق"></select>
+              <button class="drive-refresh" id="pswSyncButton" type="button">↻ همگام‌سازی</button>
+              <button class="drive-refresh" id="pswLockButton" type="button">قفل گاوصندوق</button>
+            </div>
+            <div class="psw-folder-create">
+              <input id="pswNewFolderName" maxlength="120" placeholder="نام پوشه جدید">
+              <button class="drive-refresh" id="pswAddFolderButton" type="button">افزودن پوشه</button>
+              <button class="drive-refresh" id="pswAddEntryButton" type="button">＋ حساب جدید</button>
+            </div>
+            <div id="pswFolderRows" class="psw-folder-rows"></div>
+            <div id="pswEntryRows" class="psw-entry-rows"></div>
+          </section>
         </section>
         <div class="notes-toolbar" id="notesToolbar"><span id="resultCount">۰ یادداشت</span><select id="sortSelect" aria-label="مرتب‌سازی"><option value="updated">آخرین تغییر</option><option value="created">قدیمی‌ترین</option><option value="title">عنوان</option></select></div>
         <div id="notesGrid" class="notes-grid"></div>
