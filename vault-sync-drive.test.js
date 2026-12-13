@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  createSyncBatchFileName, parseSyncBatchFileName, publishEncryptedSyncBatch
+  createSyncBatchFileName, parseSyncBatchFileName, selectValidSyncBatchFiles, publishEncryptedSyncBatch
 } from "./vault-sync-drive.js";
 
 const deviceId = "123e4567-e89b-42d3-a456-426614174000";
@@ -20,6 +20,20 @@ test("uses Android's deterministic immutable batch filename", () => {
     deviceId, firstSequence: 4, lastSequence: 5
   });
   assert.equal(parseSyncBatchFileName("other-file.json"), null);
+});
+
+test("keeps valid Notes batches and ignores unrelated or malformed prefix files", () => {
+  const validName = createSyncBatchFileName(deviceId, 4, 5);
+  const result = selectValidSyncBatchFiles([
+    { id: "valid", name: validName },
+    { id: "bad", name: "notenest-sync-v1-not-a-valid-batch.json" },
+    { id: "unrelated", name: "notes-export.json" },
+    { id: "", name: validName }
+  ]);
+  assert.equal(result.validFiles.length, 1);
+  assert.equal(result.validFiles[0].file.id, "valid");
+  assert.equal(result.validFiles[0].deviceId, deviceId);
+  assert.equal(result.ignoredFiles, 2);
 });
 
 test("rejects malformed or oversized filename ranges", () => {
