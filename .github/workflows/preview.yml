@@ -38,6 +38,7 @@ jobs:
           node --check password-manager-crypto.js
           node --check password-manager-records.js
           node --check password-manager-sync.js
+          node --check password-manager-ui.js
           node --check sync-scope.js
       - name: Automated tests
         run: |
