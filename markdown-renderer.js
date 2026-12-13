@@ -1,4 +1,4 @@
-const INLINE = new RegExp("(?<code>\\\\x60[^\\\\x60]+\\\\x60)|(?<link>\\\\[[^\\\\]]+\\\\]\\\\([^)]+\\\\))|(?<strong>\\\\*\\\\*[^*]+\\\\*\\\\*)|(?<strong2>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\\\\*[^*]+\\\\*)|(?<em2>_[^_]+_)", "g");
+const INLINE = new RegExp("(?<code>\\x60[^\\x60]+\\x60)|(?<link>\\[[^\\]]+\\]\\([^)]+\\))|(?<strong>\\*\\*[^*]+\\*\\*)|(?<strong2>__[^_]+__)|(?<del>~~[^~]+~~)|(?<em>\\*[^*]+\\*)|(?<em2>_[^_]+_)", "g");
 function parseInline(text){
  const result=[];let last=0,match;INLINE.lastIndex=0;
  while((match=INLINE.exec(text))){
