@@ -38,11 +38,11 @@ jobs:
           node --test vault-crypto.test.js vault-snapshot-mapper.test.js vault-sync-store.test.js vault-sync-replay.test.js vault-sync-batch.test.js task-sync.test.js
       - name: Package isolated preview
         run: |
-          tar --exclude='./.git' --exclude='./.github' --exclude='*.test.js' --exclude='node_modules' -czf notenest-web-preview.tar.gz .
+          tar --exclude='.git' --exclude='.github' --exclude='*.test.js' --exclude='node_modules' -czf "$RUNNER_TEMP/notenest-web-preview.tar.gz" -C "$GITHUB_WORKSPACE" .
       - name: Upload preview artifact
         uses: actions/upload-artifact@v4
         with:
           name: notenest-web-preview
-          path: notenest-web-preview.tar.gz
+          path: ${{ runner.temp }}/notenest-web-preview.tar.gz
           if-no-files-found: error
           retention-days: 7
