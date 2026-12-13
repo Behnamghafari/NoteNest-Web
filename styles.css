@@ -75,3 +75,25 @@ body.dark{--bg:#1e2420;--surface:#262e29;--surface2:#303a33;--text:#edf0e9;--mut
 .task-copy small{display:block;margin-top:5px;color:var(--muted);font-size:10px}
 .task-row.is-complete .task-copy strong{text-decoration:line-through;color:var(--muted)}
 @media(max-width:600px){.tasks-toolbar{align-items:flex-start;flex-direction:column}.task-row{grid-template-columns:auto minmax(0,1fr) auto}.task-row .task-danger{grid-column:3}.task-list-manager{display:grid}.task-list-manager>*{width:100%}}
+
+
+.password-manager-panel{display:grid;gap:15px}
+.psw-toolbar,.psw-lock-card,.psw-unlocked{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.psw-toolbar h2{margin:0 0 5px;font-size:16px}
+.psw-toolbar p{margin:0;color:var(--muted);font-size:11px;line-height:1.8}
+.psw-lock-card{display:grid;gap:12px;max-width:560px}
+.psw-lock-card p{margin:0;color:var(--muted);font-size:12px;line-height:1.9}
+.psw-lock-card input,.psw-folder-create input,.psw-actions select{min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--surface2);color:var(--text);padding:11px 12px;font:inherit;font-size:12px}
+.psw-lock-card input:disabled{opacity:.5}
+.psw-unlocked{display:grid;gap:14px}
+.psw-actions,.psw-folder-create{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.psw-actions select{flex:1 1 180px}
+.psw-folder-create input{flex:1 1 180px}
+.psw-folder-rows,.psw-entry-rows{display:grid;gap:8px}
+.psw-folder-row,.psw-entry-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:11px;padding:12px;background:var(--surface2)}
+.psw-folder-row span{flex:1;min-width:100px;font-size:12px;font-weight:650}
+.psw-entry-copy{display:grid;gap:4px;flex:1;min-width:140px}
+.psw-entry-copy strong{font-size:13px;overflow-wrap:anywhere}
+.psw-entry-copy small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.psw-secret{font-family:monospace;font-size:11px;direction:ltr;unicode-bidi:plaintext}
+@media(max-width:600px){.psw-actions,.psw-folder-create{display:grid}.psw-actions>*,.psw-folder-create>*{width:100%}.psw-entry-row{align-items:flex-start}}
