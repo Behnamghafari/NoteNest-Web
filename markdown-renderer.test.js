@@ -30,7 +30,7 @@ test("supports underline HTML and ++underline++",()=>{
 test("supports combined and nested bold, italic, underline and strikethrough",()=>{
  const tokens=parseMarkdown("**پررنگ _مورب_** و <u>زیرخط **پررنگ**</u> و ~~حذف‌شده~~")[0].children;
  assert.equal(tokens[0].type,"strong");
- assert.deepEqual(tokens[0].children.map(token=>token.type),["text","em","text"]);
+ assert.deepEqual(tokens[0].children.map(token=>token.type),["text","em"]);
  assert.equal(tokens[2].type,"underline");
  assert.deepEqual(tokens[2].children.map(token=>token.type),["text","strong"]);
  assert.equal(tokens[4].type,"del");
