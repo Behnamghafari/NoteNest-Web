@@ -1092,8 +1092,9 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     if (!rootFolder) throw new Error("پوشهٔ NoteNest در Google Drive پیدا نشد.");
     finishStage("findFolder");
     driveFolderId = rootFolder.id;
-    const outboxSummary = await publishLocalNotesChanges();
-    finishStage("publishLocal");
+    // Pull and replay Android changes before publishing the browser's merged
+    // state. Publishing first can resurrect stale records or undo remote scope
+    // changes when this browser has been offline.
     const files = await GoogleDrive.listNoteNestFiles(rootFolder.id);
     finishStage("listDriveFiles");
     const vaultCandidates = files.filter(file => file.name === "vault-v1.json");
@@ -1130,6 +1131,13 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     if (remoteSnapshotChanged && !summary.appliedChanges) {
       await writeEncryptedVault();
     }
+
+    // Diff and publish only after the remote state has been incorporated.
+    // The acknowledged checkpoint is advanced after publication, so local
+    // edits that win conflict resolution remain publishable on this device.
+    const outboxSummary = await publishLocalNotesChanges();
+    finishStage("publishLocal");
+
     if (remoteSnapshotChanged || summary.appliedChanges) {
       await saveAcknowledgedNotesCheckpoint();
     }
