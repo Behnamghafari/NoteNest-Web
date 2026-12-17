@@ -587,12 +587,14 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     const title=$("noteTitle").value.trim();
     const folderId=$("noteFolder").value;
     if(!title){showToast("برای ذخیره، عنوان یادداشت را وارد کن.");$("noteTitle").focus();return false;}
-    if(!folderId||!state.folders.some(folder=>folder.id===folderId)){
-      showToast("برای ذخیره، یک پوشهٔ معتبر انتخاب کن.");$("noteFolder").focus();return false;
+    if(folderId && !state.folders.some(folder=>folder.id===folderId)){
+      showToast("پوشهٔ انتخاب‌شده معتبر نیست؛ دوباره انتخابش کن.");$("noteFolder").focus();return false;
     }
     editorDraft.title=title;
     editorDraft.content=$("noteContent").value;
-    editorDraft.folderId=folderId;
+    // Notes may live at the root of the notebook. The folder selector already
+    // exposes "بدون پوشه", so an empty folderId is a valid null parent.
+    editorDraft.folderId=folderId || null;
     editorDraft.updatedAt=Date.now();
     const existingIndex=state.notes.findIndex(note=>note.id===editorDraft.id);
     const previousNote=existingIndex>=0?{...state.notes[existingIndex]}:null;
