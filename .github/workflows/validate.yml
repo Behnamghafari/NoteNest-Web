@@ -27,6 +27,7 @@ jobs:
           node --check vault-snapshot-mapper.js
           node --check vault-sync-store.js
           node --check vault-sync-replay.js
+          node --check vault-sync-state.js
           node --check drive-config.js
           node --check drive-config.test.js
           node --check google-drive.js
