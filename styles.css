@@ -203,3 +203,5 @@ body.editor-open{overflow:hidden}
 /* Mobile navigation: tap outside the drawer to dismiss it. */
 .sidebar-backdrop{display:none}
 @media(max-width:620px){.sidebar-backdrop{position:fixed;inset:0;z-index:3;display:block;background:#10151066;backdrop-filter:blur(1px)}.sidebar-backdrop[hidden]{display:none}.sidebar{z-index:4}}
+
+.account-switch-button{width:100%;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:11px;background:var(--surface2);color:var(--text);padding:11px 12px;font-size:12px;font-weight:600;margin-bottom:10px}.account-switch-button span{font-size:17px;color:var(--accent)}.account-switch-button:hover{border-color:var(--accent);background:var(--accent-soft)}.account-switch-button:disabled{opacity:.55;cursor:wait}
