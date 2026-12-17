@@ -185,7 +185,7 @@ body.editor-open{overflow:hidden}
 .folder-picker-panel>header button{width:32px;height:32px;border:0;border-radius:9px;background:var(--surface2);color:var(--muted);font-size:21px}
 .folder-picker-add-root{align-self:flex-start;margin:15px 0 10px}
 .folder-picker-tree{display:grid;gap:6px;overflow:auto;overscroll-behavior:contain;padding:2px 2px 5px}
-.folder-picker-row{display:flex;align-items:center;gap:7px;padding-inline-start:calc(var(--folder-depth,0) * 15px)}
+.folder-picker-row{display:flex;align-items:center;gap:7px}
 .folder-picker-choice{display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--text);padding:10px 12px;text-align:start}
 .folder-picker-choice strong{font-size:12px}
 .folder-picker-choice small{font-size:9px;color:var(--muted);overflow-wrap:anywhere}
@@ -197,4 +197,4 @@ body.editor-open{overflow:hidden}
 .folder-choose-button{border:1px solid var(--line);border-radius:9px;background:var(--surface2);color:var(--accent);padding:9px 13px;font-size:11px}
 .folder-choose-button:disabled{opacity:.5}
 .editor-meta{gap:12px}
-@media(max-width:620px){.folder-picker-row{padding-inline-start:calc(var(--folder-depth,0) * 9px)}.folder-picker-panel{padding:15px}.folder-picker-dialog{max-height:82dvh}.folder-picker-panel{max-height:82dvh}}
+@media(max-width:620px){.folder-picker-panel{padding:15px}.folder-picker-dialog{max-height:82dvh}.folder-picker-panel{max-height:82dvh}}
