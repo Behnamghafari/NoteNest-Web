@@ -995,6 +995,11 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
 
       // Never download or decrypt immutable batches already acknowledged locally.
       const pendingFiles = selectPendingBatchFiles(batchFiles, cursors, localDeviceId);
+      const localDeviceFiles = batchFiles.filter(entry => entry.deviceId === localDeviceId).length;
+      const acknowledgedFiles = batchFiles.filter(entry =>
+        entry.deviceId !== localDeviceId &&
+        entry.last < (cursors.get(entry.deviceId)?.nextSequence ?? 1)
+      ).length;
       const batches = [];
       if (pendingFiles.length) {
         setDriveSyncStatus("دریافت " + fa.format(pendingFiles.length) +
@@ -1021,7 +1026,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       }
 
       if (!batches.length) {
-        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles, downloadedBatches: 0 };
+        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles, downloadedBatches: 0, pendingBatches: pendingFiles.length, localDeviceBatches: localDeviceFiles, acknowledgedBatches: acknowledgedFiles };
       }
 
       const runReplay = async () => {
@@ -1060,7 +1065,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       if (summary.appliedBatches || summary.skippedBatches) {
         showToast(fa.format(summary.appliedBatches) + " بستهٔ جدید اعمال شد.");
       }
-      return { ...summary, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles, downloadedBatches: pendingFiles.length };
+      return { ...summary, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles, downloadedBatches: pendingFiles.length, pendingBatches: pendingFiles.length, localDeviceBatches: localDeviceFiles, acknowledgedBatches: acknowledgedFiles };
     } finally {
       store.close();
     }
@@ -1159,6 +1164,11 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     updateDriveAccountDisplay(account,
       "دریافت انجام شد · " + fa.format(state.notes.length) + " یادداشت · " +
       fa.format(summary.knownBatches ?? 0) + " بسته معتبر · " +
+      fa.format(summary.pendingBatches ?? summary.downloadedBatches ?? 0) + " بسته در صف دریافت · " +
+      fa.format(summary.localDeviceBatches ?? 0) + " بسته همین دستگاه · " +
+      fa.format(summary.acknowledgedBatches ?? 0) + " بسته قبلاً تأییدشده · " +
+      fa.format(summary.downloadedBatches ?? 0) + " دانلود · " +
+      fa.format(summary.ignoredChanges ?? 0) + " تغییر نادیده‌گرفته‌شده · " +
       fa.format(summary.appliedChanges) + " تغییر دریافت · ارسال موقتاً متوقف است · " +
       fa.format(totalSeconds) + " ثانیه");
     if (!quiet) {
