@@ -16,6 +16,7 @@ import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
 import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
+import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } from "./app-lock.js?v=app-lock-1";
 
 (() => {
   "use strict";
@@ -25,6 +26,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   const PREFS_STORAGE_KEY = "notenest.web.prefs.v1";
   const DRIVE_ACCOUNT_INFO_KEY = "notenest.web.drive-account-info.v1";
   const DRIVE_SNAPSHOT_MODIFIED_KEY = "notenest.web.drive-snapshot-modified.v1";
+  const APP_LOCK_PREFIX = "notenest.web.app-lock.account.";
   const state = { notes: [], folders: [], filter: "all", activeModule: "notes", folderId: null, activeId: null, dirty: false, dark: false };
   let vaultKey = null, passwordWrappedKey = null, recoveryWrappedKey = null, saveQueue = Promise.resolve();
   let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [], tasksController = null, passwordManagerController = null;
@@ -84,18 +86,71 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       .catch(error=>{$("saveState").textContent="خطا در ذخیره";showToast("ذخیره امن انجام نشد: "+(error?.message||"خطا"));return false;});
     return saveQueue;
   }
+  function appLockStorageKey(){
+    const fingerprint=driveAccountFingerprint || driveAccountBinding.getBoundFingerprint();
+    if(!fingerprint) throw new Error("حساب گوگل برای تنظیم قفل برنامه مشخص نیست.");
+    return APP_LOCK_PREFIX+fingerprint;
+  }
+  function appLockError(message){
+    $("appLockError").textContent=message;
+    $("appLockError").hidden=false;
+  }
+  function showAppLockGate(){
+    const shell=document.querySelector(".app-shell");
+    shell.inert=true;
+    $("appLockGate").hidden=false;
+    $("appLockError").hidden=true;
+    $("appLockSetupForm").reset();
+    $("appLockUnlockForm").reset();
+    let record=null;
+    try{record=JSON.parse(localStorage.getItem(appLockStorageKey())||"null");}
+    catch{appLockError("تنظیم قفل برنامه قابل خواندن نیست؛ با رمز خزانه وارد شو و قفل را دوباره تنظیم کن.");}
+    const needsSetup=!record;
+    $("appLockSetupForm").hidden=!needsSetup;
+    $("appLockUnlockForm").hidden=needsSetup;
+    $("appLockTitle").textContent=needsSetup?"تنظیم قفل برنامه":"قفل برنامه فعال است";
+    $("appLockDescription").textContent=needsSetup
+      ?"برای ادامه، یک رمز ۴ تا ۸ کاراکتری شامل حروف انگلیسی و عدد تعیین کن. این رمز فقط روی همین مرورگر و برای همین حساب ذخیره می‌شود."
+      :"برای دسترسی به NoteNest رمز قفل برنامه را وارد کن.";
+    $("appLockButton").setAttribute("aria-label","قفل برنامه");
+    requestAnimationFrame(()=>$(needsSetup?"appLockPassword":"appLockUnlockPassword").focus());
+  }
+  function hideAppLockGate(){
+    $("appLockGate").hidden=true;
+    document.querySelector(".app-shell").inert=false;
+    $("appLockPassword").value="";
+    $("appLockPasswordConfirm").value="";
+    $("appLockUnlockPassword").value="";
+  }
   function revealApp(){
     $("vaultGate").hidden=true;
-    document.querySelector(".app-shell").hidden=false;
+    const shell=document.querySelector(".app-shell");
+    shell.hidden=false;
     for(const idName of ["newNote","topNewNote","emptyNewNote","addFolder","addFolderInline","favoriteNote","deleteNote"]) $(idName).hidden=readOnlyMode;
     $("noteTitle").readOnly=readOnlyMode;
     $("noteContent").readOnly=readOnlyMode;
     $("noteFolder").disabled=readOnlyMode;
     setActiveModule("notes");updateDriveAccountDisplay(null,"نشست امن مرورگر");
+    showAppLockGate();
   }
   function gateError(message){$("vaultError").textContent=message;$("vaultError").hidden=false;}
   function showSetup(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=true;$("vaultRecoveryStep").hidden=true;$("vaultGateTitle").textContent="خزانه آماده نیست";$("vaultGateDescription").textContent="ساخت کلید و خزانه فقط از طریق برنامهٔ اندروید NoteNest انجام می‌شود. پس از ساخت خزانه در اندروید، با همان حساب گوگل دوباره متصل شو."; }
-  function showUnlock(){ $("vaultSetupForm").hidden=true;$("vaultUnlockForm").hidden=false;$("vaultGateTitle").textContent="باز کردن خزانه";$("vaultGateDescription").textContent="برای دسترسی به یادداشت‌ها، رمز عبور یا کلید بازیابی را وارد کن."; }
+  function showUnlock(){
+    $("appLockGate").hidden=true;
+    document.querySelector(".app-shell").inert=false;
+    document.querySelector(".app-shell").hidden=true;
+    $("sidebarBackdrop").hidden=true;
+    $("sidebar").classList.remove("open");
+    $("mobileMenu").setAttribute("aria-expanded","false");
+    $("editorBackdrop").hidden=true;
+    document.body.classList.remove("editor-open");
+    $("vaultGate").hidden=false;
+    $("vaultSetupForm").hidden=true;
+    $("vaultUnlockForm").hidden=false;
+    $("vaultGateTitle").textContent="باز کردن خزانه";
+    $("vaultGateDescription").textContent="برای دسترسی به یادداشت‌ها، رمز عبور یا کلید بازیابی را وارد کن.";
+    requestAnimationFrame(()=>{if(!$("vaultSecret").hidden)$("vaultSecret").focus();});
+  }
   async function bootstrap(){
     loadPreferences();
     $("vaultSetupForm").hidden=true;
@@ -730,6 +785,61 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     catch{gateError("کپی خودکار ممکن نیست؛ کلید را دستی انتخاب و کپی کن.");}
   });
   $("themeToggle").addEventListener("click",()=>{state.dark=!state.dark;document.body.classList.toggle("dark",state.dark);localStorage.setItem(PREFS_STORAGE_KEY,JSON.stringify({dark:state.dark}));});
+  $("appLockButton").addEventListener("click",()=>{
+    if(!$("editorBackdrop").hidden&&!closeEditor())return;
+    showAppLockGate();
+  });
+  $("appLockSetupForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    $("appLockError").hidden=true;
+    const password=$("appLockPassword").value;
+    const confirmation=$("appLockPasswordConfirm").value;
+    if(!isValidAppLockPassword(password))return appLockError("رمز قفل باید ۴ تا ۸ کاراکتر و فقط شامل حروف انگلیسی یا عدد باشد.");
+    if(password!==confirmation)return appLockError("تکرار رمز قفل یکسان نیست.");
+    const button=$("appLockSetupButton");button.disabled=true;
+    try{
+      const record=await createAppLockRecord(password);
+      localStorage.setItem(appLockStorageKey(),JSON.stringify(record));
+      hideAppLockGate();
+      showToast("قفل برنامه تنظیم شد.");
+    }catch(error){appLockError(error?.message||"تنظیم قفل برنامه ناموفق بود.");}
+    finally{button.disabled=false;}
+  });
+  $("appLockUnlockForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    $("appLockError").hidden=true;
+    const password=$("appLockUnlockPassword").value;
+    const button=$("appLockUnlockButton");button.disabled=true;
+    try{
+      const record=JSON.parse(localStorage.getItem(appLockStorageKey())||"null");
+      if(!record || !(await verifyAppLockPassword(password,record))){
+        $("appLockUnlockPassword").value="";
+        return appLockError("رمز قفل برنامه درست نیست.");
+      }
+      hideAppLockGate();
+      showToast("قفل برنامه باز شد.");
+    }catch(error){appLockError(error?.message||"بررسی رمز قفل ناموفق بود.");}
+    finally{button.disabled=false;}
+  });
+  $("resetAppLockWithVault").addEventListener("click",async()=>{
+    const fingerprint=driveAccountFingerprint || driveAccountBinding.getBoundFingerprint();
+    if(!fingerprint)return appLockError("حساب گوگل مشخص نیست؛ امکان بازیابی قفل وجود ندارد.");
+    if(!window.confirm("برای تنظیم دوباره قفل، باید رمز اصلی خزانه را وارد کنی. ادامه می‌دهی؟"))return;
+    try{
+      localStorage.removeItem(APP_LOCK_PREFIX+fingerprint);
+      await SessionVault.clearSessionVaultKey(fingerprint);
+      vaultKey?.fill(0);vaultKey=null;
+      passwordWrappedKey=null;recoveryWrappedKey=null;
+      state.notes=[];state.folders=[];state.activeId=null;state.folderId=null;
+      tasksController?.clear();passwordManagerController?.lock();
+      $("appLockGate").hidden=true;
+      document.querySelector(".app-shell").inert=false;
+      document.querySelector(".app-shell").hidden=true;
+      showUnlock();
+      $("vaultSecret").value="";
+      showToast("برای تنظیم قفل جدید، رمز اصلی خزانه را وارد کن.");
+    }catch(error){appLockError(error?.message||"بازنشانی قفل برنامه انجام نشد.");}
+  });
   $("lockVault").addEventListener("click",async()=>{
     if(!$("editorBackdrop").hidden&&!closeEditor())return;
     await saveQueue;
@@ -738,7 +848,10 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     tasksController?.clear();
     passwordManagerController?.lock();
     await SessionVault.clearSessionVaultKey(driveAccountFingerprint || driveAccountBinding.getBoundFingerprint());
-    document.querySelector(".app-shell").hidden=true;$("vaultGate").hidden=false;showUnlock();
+    document.querySelector(".app-shell").hidden=true;
+    document.querySelector(".app-shell").inert=false;
+    $("appLockGate").hidden=true;
+    $("vaultGate").hidden=false;showUnlock();
     $("vaultSecret").value="";$("vaultRecoverySecret").value="";
   });
 
@@ -1201,6 +1314,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       localStorage.removeItem(DRIVE_ACCOUNT_INFO_KEY);
       localStorage.removeItem(VAULT_STORAGE_KEY);
       localStorage.removeItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+      $("appLockGate").hidden=true;
+      document.querySelector(".app-shell").inert=false;
       document.querySelector(".app-shell").hidden=true;
       $("vaultGate").hidden=false;
       updateDriveAccountDisplay(null,"در انتظار انتخاب حساب جدید");
