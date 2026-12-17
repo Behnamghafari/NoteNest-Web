@@ -29,7 +29,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   let pendingSetup = null, unlockUsesRecovery = false, readOnlyMode = true, driveFiles = [], tasksController = null, passwordManagerController = null;
   let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
-  let saveTimer = null, toastTimer = null, editorMode = "write", isViewingNote = false;
+  let toastTimer = null, editorMode = "write", isViewingNote = false;
+  let editorDraft = null, editorIsNew = false;
   const expandedFolderIds = new Set();
 
   function loadPreferences() {
@@ -432,21 +433,28 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   }
   function openEditor(noteId=null) {
     let note=state.notes.find(n=>n.id===noteId);
-    const isNewNote=!note;
-    if(!note){if(readOnlyMode)return;const now=Date.now();note={id:id(),title:"",content:"",folderId:state.filter==="folder"?state.folderId:null,favorite:false,createdAt:now,updatedAt:now};state.notes.unshift(note);}
-    state.activeId=note.id;
-    isViewingNote=!isNewNote;
-    $("noteTitle").value=note.title;$("noteContent").value=note.content;
+    editorIsNew=!note;
+    if(!note){
+      if(readOnlyMode)return;
+      const now=Date.now();
+      note={id:id(),title:"",content:"",folderId:state.filter==="folder"?state.folderId:null,favorite:false,createdAt:now,updatedAt:now};
+    }
+    editorDraft={...note};
+    state.activeId=editorDraft.id;
+    state.dirty=false;
+    isViewingNote=!editorIsNew;
+    $("noteTitle").value=editorDraft.title;$("noteContent").value=editorDraft.content;
     $("noteTitle").readOnly=readOnlyMode||isViewingNote;
     $("noteContent").readOnly=readOnlyMode||isViewingNote;
     $("noteFolder").disabled=readOnlyMode||isViewingNote;
-    renderFolderOptions(note.folderId);$("favoriteNote").textContent=note.favorite?"★":"☆";
-    $("deleteNote").style.visibility=note.title||note.content?"visible":"hidden";
-    $("editorFolderLabel").textContent=folderName(note.folderId);
+    renderFolderOptions(editorDraft.folderId);$("favoriteNote").textContent=editorDraft.favorite?"★":"☆";
+    $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
+    $("editorFolderLabel").textContent=folderName(editorDraft.folderId);
     $("editorBackdrop").hidden=false;
     document.body.classList.add("editor-open");
     $("editNote").hidden=!isViewingNote||readOnlyMode;
     $("editor-mode-switch").hidden=isViewingNote;
+    $("saveNote").hidden=readOnlyMode||isViewingNote;
     setEditorMode(isViewingNote?"preview":"write");
     $("saveState").textContent="ذخیره‌شده";updateWordCount();
     if(!isViewingNote)setTimeout(()=>$("noteTitle").focus(),30);
@@ -468,22 +476,45 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     if(preview)renderMarkdown($("noteContent").value,$("markdownPreview"));else $("noteContent").focus();
   }
   function closeEditor() {
-    if(!readOnlyMode&&!isViewingNote)commitEditor();
+    if(!readOnlyMode&&!isViewingNote&&state.dirty){
+      if(!window.confirm("تغییرات ذخیره نشده‌اند. بدون ذخیره خارج می‌شوی؟"))return;
+    }
     $("editorBackdrop").hidden=true;document.body.classList.remove("editor-open");
-    state.activeId=null;isViewingNote=false;render();
+    state.activeId=null;editorDraft=null;editorIsNew=false;state.dirty=false;isViewingNote=false;
+    render();
   }
-  function commitEditor() {
-    if(readOnlyMode||isViewingNote)return;
-    const note=state.notes.find(n=>n.id===state.activeId);if(!note)return;
-    note.title=$("noteTitle").value;note.content=$("noteContent").value;note.folderId=$("noteFolder").value||null;note.updatedAt=Date.now();
-    $("editorFolderLabel").textContent=folderName(note.folderId);
-    clearTimeout(saveTimer);persist();state.dirty=false;
-    $("deleteNote").style.visibility=note.title||note.content?"visible":"hidden";
+  async function commitEditor() {
+    if(readOnlyMode||isViewingNote||!editorDraft)return false;
+    const title=$("noteTitle").value.trim();
+    const folderId=$("noteFolder").value;
+    if(!title){showToast("برای ذخیره، عنوان یادداشت را وارد کن.");$("noteTitle").focus();return false;}
+    if(!folderId||!state.folders.some(folder=>folder.id===folderId)){
+      showToast("برای ذخیره، یک پوشهٔ معتبر انتخاب کن.");$("noteFolder").focus();return false;
+    }
+    editorDraft.title=title;
+    editorDraft.content=$("noteContent").value;
+    editorDraft.folderId=folderId;
+    editorDraft.updatedAt=Date.now();
+    const existingIndex=state.notes.findIndex(note=>note.id===editorDraft.id);
+    if(existingIndex<0)state.notes.unshift({...editorDraft});
+    else state.notes[existingIndex]={...editorDraft};
+    state.dirty=false;
+    $("saveState").textContent="در حال ذخیرهٔ امن…";
+    $("editorFolderLabel").textContent=folderName(folderId);
+    $("deleteNote").style.visibility="visible";
+    await persist();
+    $("saveState").textContent="ذخیره شد";
+    return true;
   }
   function scheduleSave() {
-    if(readOnlyMode)return;
-    $("saveState").textContent="در حال ذخیره…";state.dirty=true;clearTimeout(saveTimer);
-    saveTimer=setTimeout(()=>{commitEditor();render();},350);
+    if(readOnlyMode||isViewingNote||!editorDraft)return;
+    state.dirty=true;
+    $("saveState").textContent="تغییرات ذخیره‌نشده";
+    editorDraft.title=$("noteTitle").value;
+    editorDraft.content=$("noteContent").value;
+    editorDraft.folderId=$("noteFolder").value||null;
+    $("editorFolderLabel").textContent=folderName(editorDraft.folderId);
+    $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
     updateWordCount();
   }
   function updateWordCount(){const text=$("noteContent").value.trim();$("wordCount").textContent=fa.format(text?text.split(/\s+/u).length:0)+" کلمه";}
@@ -523,12 +554,38 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
   });
   $("closeEditor").addEventListener("click",closeEditor);
+  $("saveNote").addEventListener("click",async()=>{
+    const button=$("saveNote");
+    button.disabled=true;
+    try{
+      if(await commitEditor()){
+        $("editorBackdrop").hidden=true;document.body.classList.remove("editor-open");
+        state.activeId=null;editorDraft=null;editorIsNew=false;isViewingNote=false;
+        setHeading();render();
+        showToast("یادداشت ذخیره شد.");
+      }
+    }catch(error){showToast("ذخیرهٔ یادداشت ناموفق بود: "+(error?.message||"خطای نامشخص"));}
+    finally{button.disabled=false;}
+  });
   $("editNote").addEventListener("click",beginEditingNote);
   $("editorBackdrop").addEventListener("click",e=>{if(e.target===$("editorBackdrop"))return;});
   $("noteTitle").addEventListener("input",scheduleSave);$("noteContent").addEventListener("input",scheduleSave);
   $("editorWriteMode").addEventListener("click",()=>setEditorMode("write"));$("editorPreviewMode").addEventListener("click",()=>setEditorMode("preview"));
   $("noteFolder").addEventListener("change",scheduleSave);
-  $("favoriteNote").addEventListener("click",()=>{if(readOnlyMode)return;const n=state.notes.find(x=>x.id===state.activeId);if(!n)return;n.favorite=!n.favorite;$("favoriteNote").textContent=n.favorite?"★":"☆";if(isViewingNote)persist();else commitEditor();render();});
+  $("favoriteNote").addEventListener("click",()=>{
+    if(readOnlyMode)return;
+    if(isViewingNote){
+      const note=state.notes.find(item=>item.id===state.activeId);if(!note)return;
+      note.favorite=!note.favorite;
+      $("favoriteNote").textContent=note.favorite?"★":"☆";
+      persist();render();
+      return;
+    }
+    if(!editorDraft)return;
+    editorDraft.favorite=!editorDraft.favorite;
+    $("favoriteNote").textContent=editorDraft.favorite?"★":"☆";
+    state.dirty=true;$("saveState").textContent="تغییرات ذخیره‌نشده";
+  });
   $("deleteNote").addEventListener("click",deleteActive);
   $("searchInput").addEventListener("input",render);$("sortSelect").addEventListener("change",render);
   $("mobileMenu").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
