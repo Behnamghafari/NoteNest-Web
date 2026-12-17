@@ -58,6 +58,7 @@
       <div class="side-heading"><span>پوشه‌ها</span><button id="addFolder" aria-label="افزودن پوشه">＋</button></div>
       <div id="folderList" class="folder-list"></div>
       <div class="sidebar-bottom">
+        <button class="account-switch-button" id="changeDriveAccount" type="button"><span aria-hidden="true">⇄</span> تغییر حساب کاربری</button>
         <div class="local-status"><span class="status-dot"></span><span>ذخیره روی همین دستگاه</span></div>
         <button class="nav-item" id="themeToggle"><span>◐</span> تغییر پوسته</button><button class="nav-item" id="lockVault"><span>⌑</span> قفل خزانه</button>
         <button class="nav-item cache-clear-nav" data-clear-app-cache><span>↻</span> پاک‌سازی کش برنامه</button>
@@ -82,7 +83,6 @@
           <button class="drive-refresh" id="refreshDrive" type="button">
             <span aria-hidden="true">↻</span> تازه‌سازی
           </button>
-          <button class="drive-refresh" id="changeDriveAccount" type="button">تغییر حساب</button>
         </div>
         <section id="tasksPanel" class="tasks-panel" hidden>
           <div class="tasks-toolbar">
@@ -185,7 +185,7 @@
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=behnam-20261217-6"></script>
+  <script type="module" src="./app.js?v=behnam-20261217-7"></script>
   <script>
     // Register the preview worker in the background. App startup must never
     // wait for service-worker installation or controller takeover.
