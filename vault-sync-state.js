@@ -1,4 +1,5 @@
 import { noteFromSyncPayload } from "./vault-snapshot-mapper.js";
+import { isFolderExplicitlyLocalOnly, isNoteExplicitlyLocalOnly } from "./sync-scope.js";
 
 /**
  * Create an isolated working copy for remote replay. The visible in-memory
@@ -24,16 +25,31 @@ export function applyRemoteNoteSyncChange(state, change) {
   }
 
   if (change.operation === "delete") {
+    const revisionTime = Number.isSafeInteger(change.revision?.updatedAt)
+      ? change.revision.updatedAt : 0;
     if (change.entityType === "note") {
-      state.notes = state.notes.filter(note => note.id !== change.entitySyncId);
+      const existing = state.notes.find(note => note.id === change.entitySyncId);
+      if (existing && isNoteExplicitlyLocalOnly(existing, state.folders)) {
+        // Match Android: a remote tombstone removes the shared copy, not an
+        // explicitly local-only copy retained on this device.
+        existing.updatedAt = Math.max(existing.updatedAt || 0, revisionTime);
+      } else {
+        state.notes = state.notes.filter(note => note.id !== change.entitySyncId);
+      }
     } else {
-      state.folders = state.folders.filter(folder => folder.id !== change.entitySyncId);
-      state.notes.forEach(note => {
-        if (note.folderId === change.entitySyncId) note.folderId = null;
-      });
-      state.folders.forEach(folder => {
-        if (folder.parentSyncId === change.entitySyncId) folder.parentSyncId = null;
-      });
+      const existing = state.folders.find(folder => folder.id === change.entitySyncId);
+      if (existing && isFolderExplicitlyLocalOnly(existing, state.folders)) {
+        // Keep the private folder and advance its revision floor, as Android does.
+        existing.updatedAt = Math.max(existing.updatedAt || 0, revisionTime);
+      } else {
+        state.folders = state.folders.filter(folder => folder.id !== change.entitySyncId);
+        state.notes.forEach(note => {
+          if (note.folderId === change.entitySyncId) note.folderId = null;
+        });
+        state.folders.forEach(folder => {
+          if (folder.parentSyncId === change.entitySyncId) folder.parentSyncId = null;
+        });
+      }
     }
     return;
   }
