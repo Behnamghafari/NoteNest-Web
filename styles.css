@@ -159,3 +159,7 @@ body.editor-open{overflow:hidden}
 .notes-folder-list .folder-row .folder-item{min-width:0}
 .notes-folder-browser[hidden]{display:none}
 @media(max-width:620px){.notes-folder-browser{padding:11px 12px;margin-bottom:16px}}
+
+
+/* Match the Google Drive primary action to the full-width button below it. */
+.vault-card > #driveConnect{display:block;width:100%;box-sizing:border-box}
