@@ -77,3 +77,35 @@ test("a note referencing a missing folder is rejected without changing visible s
   assert.equal(visible.notes[0].title, "قدیمی");
   assert.equal(visible.notes[0].folderId, null);
 });
+
+test("remote note tombstone preserves an explicitly local-only note like Android", () => {
+  const working = cloneNoteSyncState({
+    folders: [],
+    notes: [{ id: noteId, title: "یادداشت خصوصی", content: "باقی بماند", folderId: null,
+      favorite: false, createdAt: 1, updatedAt: 5, syncOverride: false }]
+  });
+  applyRemoteNoteSyncChange(working, {
+    entityType: "note", operation: "delete", entitySyncId: noteId,
+    revision: { updatedAt: 20 }
+  });
+  assert.equal(working.notes.length, 1);
+  assert.equal(working.notes[0].content, "باقی بماند");
+  assert.equal(working.notes[0].updatedAt, 20);
+});
+
+test("remote folder tombstone preserves an explicitly local-only folder and its dependents like Android", () => {
+  const working = cloneNoteSyncState({
+    folders: [{ id: folderId, name: "پوشه خصوصی", parentSyncId: null,
+      createdAt: 1, updatedAt: 5, syncOverride: false }],
+    notes: [{ id: noteId, title: "یادداشت خصوصی", content: "باقی بماند", folderId,
+      favorite: false, createdAt: 1, updatedAt: 5 }]
+  });
+  applyRemoteNoteSyncChange(working, {
+    entityType: "folder", operation: "delete", entitySyncId: folderId,
+    revision: { updatedAt: 20 }
+  });
+  assert.equal(working.folders.length, 1);
+  assert.equal(working.folders[0].updatedAt, 20);
+  assert.equal(working.notes[0].folderId, folderId);
+  assert.doesNotThrow(() => validateSnapshot(snapshotOf(working)));
+});
