@@ -13,6 +13,12 @@ export function parseTaskSnapshotFileName(fileName) {
   return {deviceId,fileName};
 }
 const cmp=(a,b)=>a<b?-1:a>b?1:0;
+function asBytes(value){
+  if(value instanceof Uint8Array)return value;
+  if(value instanceof ArrayBuffer)return new Uint8Array(value);
+  if(ArrayBuffer.isView(value))return new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
+  throw new TypeError("Drive returned an invalid encrypted Tasks byte buffer.");
+}
 function md5(bytes) {
   const bits=bytes.length*8, length=(((bytes.length+8)>>>6)+1)*64, data=new Uint8Array(length);
   data.set(bytes); data[bytes.length]=128;
@@ -87,7 +93,7 @@ export async function synchronizeTaskSnapshots({accessToken,folderId,vaultKey,de
   for(let offset=0;offset<parsedFiles.length;offset+=4){
     const group=parsedFiles.slice(offset,offset+4);
     const decoded=await Promise.all(group.map(async({file,parsed})=>{
-      const bytes=await driveStore.downloadEncryptedTaskSnapshot(accessToken,file.id);
+      const bytes=asBytes(await driveStore.downloadEncryptedTaskSnapshot(accessToken,file.id));
       try{
         const remote=await decryptSnapshot(bytes,vaultKey);
         if(remote.deviceId!==parsed.deviceId) throw new Error("Encrypted Tasks snapshot identity does not match its Drive filename.");
