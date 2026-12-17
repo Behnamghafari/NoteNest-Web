@@ -559,17 +559,40 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   document.querySelectorAll("[data-module]").forEach(b=>b.addEventListener("click",()=>{setActiveModule(b.dataset.module);closeSidebar();}));
   ["newNote","topNewNote","emptyNewNote"].forEach(idName=>$(idName).addEventListener("click",()=>{if(!readOnlyMode)openEditor();}));
   $("addFolder").addEventListener("click",addFolder);
-  $("actionForm").addEventListener("submit",e=>{
+  $("actionForm").addEventListener("submit",async e=>{
     e.preventDefault();const action=e.submitter?.value;$("actionDialog").close();
     if(action!=="confirm")return;
     if($("dialogInput").hidden){
       const note=state.notes.find(n=>n.id===state.activeId);if(!note)return;
-      state.notes=state.notes.filter(n=>n.id!==note.id);persist();$("editorBackdrop").hidden=true;state.activeId=null;render();showToast("یادداشت حذف شد.");
+      const previousNotes=state.notes;
+      state.notes=state.notes.filter(n=>n.id!==note.id);
+      const saved=await persist();
+      if(!saved){
+        state.notes=previousNotes;
+        render();
+        showToast("حذف یادداشت ذخیره نشد؛ یادداشت قبلی حفظ شد.");
+        return;
+      }
+      $("editorBackdrop").hidden=true;document.body.classList.remove("editor-open");
+      state.activeId=null;editorDraft=null;editorIsNew=false;isViewingNote=false;
+      setHeading();render();showToast("یادداشت حذف شد.");
     }else{
       const name=$("dialogInput").value.trim();if(!name)return;
       const parentSyncId=state.filter==="folder"?state.folderId:null;
       if(state.folders.some(f=>f.name.trim()===name&&(f.parentSyncId??null)===parentSyncId)){showToast("پوشه‌ای با این نام در این مسیر وجود دارد.");return;}
-      const now=Date.now(),folderId=id();state.folders.push({id:folderId,name,parentSyncId,createdAt:now,updatedAt:now,syncOverride:null});state.filter="folder";state.folderId=folderId;persist();setHeading();render();showToast(parentSyncId?"زیرپوشه ساخته شد.":"پوشه ساخته شد.");
+      const previousFilter=state.filter,previousFolderId=state.folderId;
+      const now=Date.now(),folderId=id();
+      state.folders.push({id:folderId,name,parentSyncId,createdAt:now,updatedAt:now,syncOverride:null});
+      state.filter="folder";state.folderId=folderId;
+      const saved=await persist();
+      if(!saved){
+        state.folders=state.folders.filter(folder=>folder.id!==folderId);
+        state.filter=previousFilter;state.folderId=previousFolderId;
+        setHeading();render();
+        showToast("ساخت پوشه ذخیره نشد؛ اطلاعات قبلی حفظ شد.");
+        return;
+      }
+      setHeading();render();showToast(parentSyncId?"زیرپوشه ساخته شد.":"پوشه ساخته شد.");
     }
   });
   $("closeEditor").addEventListener("click",closeEditor);
@@ -591,13 +614,25 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   $("noteTitle").addEventListener("input",scheduleSave);$("noteContent").addEventListener("input",scheduleSave);
   $("editorWriteMode").addEventListener("click",()=>setEditorMode("write"));$("editorPreviewMode").addEventListener("click",()=>setEditorMode("preview"));
   $("noteFolder").addEventListener("change",scheduleSave);
-  $("favoriteNote").addEventListener("click",()=>{
+  $("favoriteNote").addEventListener("click",async()=>{
     if(readOnlyMode)return;
     if(isViewingNote){
       const note=state.notes.find(item=>item.id===state.activeId);if(!note)return;
+      const previousFavorite=note.favorite;
+      const button=$("favoriteNote");
+      button.disabled=true;
       note.favorite=!note.favorite;
-      $("favoriteNote").textContent=note.favorite?"★":"☆";
-      persist();render();
+      button.textContent=note.favorite?"★":"☆";
+      const saved=await persist();
+      if(!saved){
+        note.favorite=previousFavorite;
+        button.textContent=note.favorite?"★":"☆";
+        render();
+        showToast("تغییر علاقه‌مندی ذخیره نشد؛ وضعیت قبلی حفظ شد.");
+      }else{
+        render();
+      }
+      button.disabled=false;
       return;
     }
     if(!editorDraft)return;
