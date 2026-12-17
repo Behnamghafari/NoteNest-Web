@@ -165,3 +165,36 @@ body.editor-open{overflow:hidden}
 .vault-card > #driveConnect{display:block;width:100%;box-sizing:border-box}
 
 .save-note-button{border:0;border-radius:10px;background:var(--accent);color:white;padding:9px 16px;font-size:12px;font-weight:600}.save-note-button:disabled{opacity:.55;cursor:wait}
+
+/* Folder explorer and explicit destination picker */
+.notes-folder-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.notes-folder-heading button,.folder-picker-add-root{border:1px solid var(--line);border-radius:9px;background:var(--surface2);color:var(--accent);padding:7px 10px;font:inherit;font-size:10px;font-weight:650}
+.folder-row{gap:4px}
+.folder-row .folder-item{display:flex;align-items:center;min-height:43px;gap:9px}
+.folder-copy{display:grid;gap:2px;min-width:0;flex:1}
+.folder-row .folder-item .folder-name{font-size:12px;font-weight:650}
+.folder-path{display:block;color:var(--muted);font-size:9px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.folder-add-child,.folder-picker-add-child{flex:0 0 29px;width:29px;height:29px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--accent);font-size:16px;display:grid;place-items:center}
+.folder-add-child:hover,.folder-picker-add-child:hover,.notes-folder-heading button:hover{background:var(--accent-soft)}
+.folder-picker-dialog{width:min(520px,calc(100% - 24px));max-height:min(78dvh,720px);padding:0;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);box-shadow:0 25px 80px #0003;overflow:hidden}
+.folder-picker-dialog::backdrop{background:#171b1780}
+.folder-picker-panel{display:flex;flex-direction:column;max-height:min(78dvh,720px);padding:19px}
+.folder-picker-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.folder-picker-panel h2{margin:0 0 5px;font-size:16px}
+.folder-picker-panel p{margin:0;color:var(--muted);font-size:11px;line-height:1.8}
+.folder-picker-panel>header button{width:32px;height:32px;border:0;border-radius:9px;background:var(--surface2);color:var(--muted);font-size:21px}
+.folder-picker-add-root{align-self:flex-start;margin:15px 0 10px}
+.folder-picker-tree{display:grid;gap:6px;overflow:auto;overscroll-behavior:contain;padding:2px 2px 5px}
+.folder-picker-row{display:flex;align-items:center;gap:7px;padding-inline-start:calc(var(--folder-depth,0) * 15px)}
+.folder-picker-choice{display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--text);padding:10px 12px;text-align:start}
+.folder-picker-choice strong{font-size:12px}
+.folder-picker-choice small{font-size:9px;color:var(--muted);overflow-wrap:anywhere}
+.folder-picker-choice:hover{border-color:var(--accent);background:var(--accent-soft)}
+.folder-picker-empty{padding:18px;border:1px dashed var(--line);border-radius:10px;text-align:center}
+.editor-folder-current{display:grid;gap:4px;min-width:0}
+.editor-folder-current small{font-size:9px;color:var(--muted)}
+.editor-folder-current strong{font-size:12px;color:var(--text);overflow-wrap:anywhere}
+.folder-choose-button{border:1px solid var(--line);border-radius:9px;background:var(--surface2);color:var(--accent);padding:9px 13px;font-size:11px}
+.folder-choose-button:disabled{opacity:.5}
+.editor-meta{gap:12px}
+@media(max-width:620px){.folder-picker-row{padding-inline-start:calc(var(--folder-depth,0) * 9px)}.folder-picker-panel{padding:15px}.folder-picker-dialog{max-height:82dvh}.folder-picker-panel{max-height:82dvh}}
