@@ -79,8 +79,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   function persist() {
     if(!vaultKey)return;
     $("saveState").textContent="در حال رمزگذاری…";
-    saveQueue=saveQueue.then(async()=>{await writeEncryptedVault();$("saveState").textContent="رمزگذاری و ذخیره شد";state.dirty=false;scheduleAutomaticNotesSync();})
-      .catch(error=>{$("saveState").textContent="خطا در ذخیره";showToast("ذخیره امن انجام نشد: "+(error?.message||"خطا"));});
+    saveQueue=saveQueue.then(async()=>{await writeEncryptedVault();$("saveState").textContent="رمزگذاری و ذخیره شد";state.dirty=false;scheduleAutomaticNotesSync();return true;})
+      .catch(error=>{$("saveState").textContent="خطا در ذخیره";showToast("ذخیره امن انجام نشد: "+(error?.message||"خطا"));return false;});
     return saveQueue;
   }
   function revealApp(){
@@ -496,13 +496,19 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     editorDraft.folderId=folderId;
     editorDraft.updatedAt=Date.now();
     const existingIndex=state.notes.findIndex(note=>note.id===editorDraft.id);
+    const previousNote=existingIndex>=0?{...state.notes[existingIndex]}:null;
     if(existingIndex<0)state.notes.unshift({...editorDraft});
     else state.notes[existingIndex]={...editorDraft};
-    state.dirty=false;
     $("saveState").textContent="در حال ذخیرهٔ امن…";
     $("editorFolderLabel").textContent=folderName(folderId);
     $("deleteNote").style.visibility="visible";
-    await persist();
+    const saved=await persist();
+    if(!saved){
+      if(existingIndex<0)state.notes=state.notes.filter(note=>note.id!==editorDraft.id);
+      else state.notes[existingIndex]=previousNote;
+      return false;
+    }
+    state.dirty=false;
     $("saveState").textContent="ذخیره شد";
     return true;
   }
