@@ -1132,15 +1132,9 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       await writeEncryptedVault();
     }
 
-    // Diff and publish only after the remote state has been incorporated.
-    // The acknowledged checkpoint is advanced after publication, so local
-    // edits that win conflict resolution remain publishable on this device.
-    const outboxSummary = await publishLocalNotesChanges();
-    finishStage("publishLocal");
-
-    if (remoteSnapshotChanged || summary.appliedChanges) {
-      await saveAcknowledgedNotesCheckpoint();
-    }
+    // Safety pause: this button is receive-only until queued local changes
+    // can be reconciled against the remote revision history. Never publish
+    // stale outbox entries from this refresh path.
     finishStage("persistNotes");
     // Manual refresh is intentionally Notes-only for now.
     // Tasks and Password Manager remain untouched until their sync paths are re-enabled.
@@ -1164,14 +1158,13 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       appliedNoteChanges: summary.appliedChanges
     });
     updateDriveAccountDisplay(account,
-      "همگام شد · " + fa.format(state.notes.length) + " یادداشت · " +
+      "دریافت انجام شد · " + fa.format(state.notes.length) + " یادداشت · " +
       fa.format(summary.knownBatches ?? 0) + " بسته معتبر · " +
-      fa.format(outboxSummary.changes) + " تغییر ارسالی · " + fa.format(totalSeconds) + " ثانیه" +
-      " · فقط یادداشت‌ها");
+      fa.format(summary.appliedChanges) + " تغییر دریافت · ارسال موقتاً متوقف است · " +
+      fa.format(totalSeconds) + " ثانیه");
     if (!quiet) {
-      showToast("همگام‌سازی انجام شد؛ " + fa.format(outboxSummary.changes) +
-        " تغییر ارسال و " + fa.format(summary.appliedChanges) + " تغییر دریافت شد · " +
-        fa.format(totalSeconds) + " ثانیه.");
+      showToast("دریافت " + fa.format(summary.appliedChanges) +
+        " تغییر انجام شد. ارسال تغییرات وب موقتاً متوقف است تا صف‌های قدیمی ایمن‌سازی شوند.");
     }
     return summary;
   }
