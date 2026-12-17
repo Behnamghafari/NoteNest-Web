@@ -1158,6 +1158,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   }
   $("changeDriveAccount").addEventListener("click", async () => {
     if(!window.confirm("حساب گوگل عوض شود؟ نسخهٔ رمزگذاری‌شدهٔ حساب فعلی حفظ می‌شود و برای حساب جدید باید خزانهٔ همان حساب را باز کنی.")) return;
+    if(!$("editorBackdrop").hidden && !closeEditor()) return;
     const button=$("changeDriveAccount");
     button.disabled=true;
     try {
@@ -1186,7 +1187,14 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       passwordWrappedKey=null; recoveryWrappedKey=null; pendingSetup=null;
       pendingSnapshotDocumentText=null; driveFiles=[]; driveFolderId=null;
       driveSnapshotModifiedTime=null; driveAccountFingerprint=null; activeDriveAccount=null;
-      state.notes=[]; state.folders=[]; state.activeId=null; state.folderId=null; state.filter="all"; state.activeModule="notes";
+      state.notes=[]; state.folders=[]; state.activeId=null; state.folderId=null; state.filter="all"; state.activeModule="notes"; state.dirty=false;
+      expandedFolderIds.clear();
+      $("searchInput").value=""; $("noteTitle").value=""; $("noteContent").value="";
+      $("noteFolder").replaceChildren(); $("notesGrid").replaceChildren(); $("folderList").replaceChildren(); $("notesFolderList").replaceChildren();
+      $("editorBackdrop").hidden=true; document.body.classList.remove("editor-open");
+      if($("folderPickerDialog").open) $("folderPickerDialog").close();
+      editorDraft=null; editorIsNew=false; isViewingNote=false; pendingFolderParentId=null;
+      setActiveModule("notes");
       GoogleDrive.disconnectGoogleDrive();
       driveAccountBinding.discard();
       localStorage.removeItem(DRIVE_ACCOUNT_KEY);
@@ -1195,6 +1203,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       localStorage.removeItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
       document.querySelector(".app-shell").hidden=true;
       $("vaultGate").hidden=false;
+      updateDriveAccountDisplay(null,"در انتظار انتخاب حساب جدید");
       $("vaultUnlockForm").hidden=true;
       $("vaultSetupForm").hidden=true;
       $("vaultRecoveryStep").hidden=true;
