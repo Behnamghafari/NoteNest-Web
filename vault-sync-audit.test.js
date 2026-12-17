@@ -34,13 +34,13 @@ test("snapshot audit detects a missing or older entity after its cursor was ackn
 
 test("snapshot audit validates tombstones without rejecting a newer recreation", () => {
   const result = auditSnapshotAgainstRevisions({
-    notes: [{ id: noteId, updatedAt: 30 }]
+    notes: [{ id: noteId, updatedAt: 30 }], folders: []
   }, [
     { entityKey: "note:" + noteId, revision: { updatedAt: 20 }, tombstone: true }
   ]);
   assert.equal(result.consistent, true);
   const stale = auditSnapshotAgainstRevisions({
-    notes: [{ id: noteId, updatedAt: 20 }]
+    notes: [{ id: noteId, updatedAt: 20 }], folders: []
   }, [
     { entityKey: "note:" + noteId, revision: { updatedAt: 20 }, tombstone: true }
   ]);
