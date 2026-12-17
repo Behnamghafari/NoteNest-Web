@@ -173,5 +173,5 @@ export function createTasksController({root,getVaultKey,getFolderId,getAccountFi
   $("taskNewButton").addEventListener("click",addTask);
   $("taskNewTitle").addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();addTask();}});
   $("taskSyncButton").addEventListener("click",()=>sync().catch(error=>window.alert(error.message||"همگام‌سازی کارها ناموفق بود.")));
-  return {load,sync,render,clear(){snapshot=null;loaded=false;selectedListId=null;}};
+  return {load,sync,render,clear(){snapshot=null;loaded=false;selectedListId=null;deviceId=null;$("taskListSelect").replaceChildren();$("taskListRows").replaceChildren();$("taskRows").replaceChildren();$("taskCount").textContent="۰ کار";$("taskSyncStatus").textContent="اطلاعات حساب انتخاب‌شده هنوز بارگذاری نشده است.";$("taskNewListName").value="";$("taskNewTitle").value="";$("taskNewDescription").value="";$("taskDueAt").value="";$("taskSyncButton").disabled=false;}};
 }
