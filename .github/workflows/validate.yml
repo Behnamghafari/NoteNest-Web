@@ -37,6 +37,7 @@ jobs:
           node --check vault-sync-drive.js
           node --check vault-sync-outbox.js
           node --check vault-sync-diff.js
+          node --check vault-sync-guard.js
           node --check task-sync.js
           node --check task-sync-drive.js
           node --check tasks-ui.js
