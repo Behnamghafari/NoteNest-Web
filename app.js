@@ -80,7 +80,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   function persist() {
     if(!vaultKey)return;
     $("saveState").textContent="در حال رمزگذاری…";
-    saveQueue=saveQueue.then(async()=>{await writeEncryptedVault();$("saveState").textContent="رمزگذاری و ذخیره شد";state.dirty=false;scheduleAutomaticNotesSync();return true;})
+    saveQueue=saveQueue.then(async()=>{await writeEncryptedVault();$("saveState").textContent="رمزگذاری و ذخیره شد";state.dirty=false;return true;})
       .catch(error=>{$("saveState").textContent="خطا در ذخیره";showToast("ذخیره امن انجام نشد: "+(error?.message||"خطا"));return false;});
     return saveQueue;
   }
@@ -128,13 +128,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       try {
         if (await restoreLocalVaultSession()) {
           $("driveConnect").hidden = true;
-          updateDriveAccountDisplay(null, "یادداشت‌های محلی بازیابی شد · بررسی اتصال ابری…");
-          try {
-            await refreshDriveData({ silent: true, quiet: true });
-          } catch (error) {
-            setDriveSyncStatus("آفلاین · نمایش نسخهٔ رمزگذاری‌شدهٔ ذخیره‌شده");
-            showToast("یادداشت‌های ذخیره‌شده نمایش داده شدند؛ برای اتصال دوباره، تازه‌سازی را بزن.");
-          }
+          updateDriveAccountDisplay(null, "نسخهٔ محلی آماده است · همگام‌سازی فقط با کلیک شما");
           return;
         }
       } catch (error) {
@@ -181,25 +175,17 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   async function openVaultWithKey(key) {
     const e = pendingSetup;
     let stage = "رمزگشایی Snapshot رمزگذاری‌شده";
-    let replayError = null;
     try {
       const snapshotBytes = new TextEncoder().encode(pendingSnapshotDocumentText || JSON.stringify(e));
       await applyBestAvailableSnapshot(e, snapshotBytes, key, driveSnapshotModifiedTime);
       vaultKey = key;
       passwordWrappedKey = e.passwordWrappedKey;
       recoveryWrappedKey = e.recoveryWrappedKey;
-      stage = "خواندن و اعمال بسته‌های همگام‌سازی";
-      try {
-        await applyRemoteBatches(key);
-      } catch (error) {
-        // A bad or incomplete immutable batch must not make a valid vault
-        // snapshot inaccessible. Keep the last good state and let the user
-        // continue working locally while sync remains visibly blocked.
-        replayError = error;
-      }
+      // Opening the vault restores its encrypted snapshot only. Sync batches
+      // are deliberately replayed only after an explicit Sync button click.
       stage = "ذخیره نسخه رمزگذاری‌شده در مرورگر";
       await writeEncryptedVault();
-      if (!replayError) await seedAcknowledgedNotesCheckpoint();
+      await seedAcknowledgedNotesCheckpoint();
       await tasksController.load();
       if (driveSnapshotModifiedTime) {
         localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, driveSnapshotModifiedTime);
@@ -217,12 +203,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       $("vaultRecoverySecret").value = "";
       readOnlyMode = false;
       revealApp();
-      if (replayError) {
-        updateDriveAccountDisplay(null, "خزانه باز است · همگام‌سازی متوقف شده؛ نسخهٔ ذخیره‌شده حفظ شد");
-      } else {
-        updateDriveAccountDisplay(null, "متصل · " + fa.format(state.notes.length) + " یادداشت");
-      }
-      return { replayError: replayError?.message || null };
+      updateDriveAccountDisplay(null, "خزانه باز است · همگام‌سازی فقط با کلیک شما");
+      return { replayError: null };
     } catch (error) {
       key.fill(0);
       if (vaultKey === key) vaultKey = null;
@@ -767,10 +749,6 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   const driveAccountBinding = createDriveAccountBinding(localStorage, DRIVE_ACCOUNT_KEY);
   let driveAccountFingerprint = null;
   let driveFolderId = null;
-  let automaticNotesSyncTimer = null;
-  let automaticNotesSyncRunning = null;
-  let automaticNotesSyncRequested = false;
-
   async function readLocalVaultDocument(fingerprint = driveAccountFingerprint || driveAccountBinding.getBoundFingerprint()) {
     if (!fingerprint) return localStorage.getItem(VAULT_STORAGE_KEY);
     const indexedDocument = await VaultLocalStore.getEncryptedVault(fingerprint);
@@ -880,58 +858,6 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     } finally { store.close(); }
   }
 
-  async function performAutomaticNotesSync() {
-    const account = await GoogleDrive.connectGoogleDrive(
-      GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES,
-      { prompt: "", reuseSession: true, allowInteractive: false }
-    );
-    finishStage("googleAuth");
-    const boundFingerprint = driveAccountBinding.getBoundFingerprint();
-    if (boundFingerprint && boundFingerprint !== account.accountFingerprint) {
-      throw new Error("حساب گوگل فعال با خزانهٔ بازشده یکسان نیست؛ همگام‌سازی متوقف شد.");
-    }
-    driveAccountFingerprint = account.accountFingerprint;
-    if (!driveFolderId) {
-      const folder = await GoogleDrive.findNoteNestFolder();
-      if (!folder) throw new Error("پوشه NoteNest در Drive پیدا نشد.");
-      driveFolderId = folder.id;
-    }
-    await publishLocalNotesChanges();
-    driveFiles = await GoogleDrive.listNoteNestFiles(driveFolderId);
-    const replaySummary = await applyRemoteBatches(vaultKey);
-    // replayRemoteBatches already persists the encrypted snapshot when it
-    // applies changes. Do not encrypt and checkpoint the full vault again
-    // during an unchanged poll.
-    if (replaySummary.appliedChanges) {
-      await saveAcknowledgedNotesCheckpoint();
-    }
-    setHeading();
-    render();
-    updateDriveAccountDisplay(account, "همگام شد · " + fa.format(state.notes.length) + " یادداشت");
-  }
-
-  function scheduleAutomaticNotesSync() {
-    if (!vaultKey || !driveFolderId) return;
-    automaticNotesSyncRequested = true;
-    clearTimeout(automaticNotesSyncTimer);
-    automaticNotesSyncTimer = setTimeout(() => {
-      if (automaticNotesSyncRunning) return;
-      automaticNotesSyncRunning = (async () => {
-        do {
-          automaticNotesSyncRequested = false;
-          try {
-            await performAutomaticNotesSync();
-          } catch {
-            setDriveSyncStatus("ذخیره محلی شد · همگام‌سازی در انتظار اتصال گوگل");
-            break;
-          }
-        } while (automaticNotesSyncRequested);
-      })().finally(() => {
-        automaticNotesSyncRunning = null;
-        if (automaticNotesSyncRequested) scheduleAutomaticNotesSync();
-      });
-    }, 900);
-  }
   async function applyRemoteBatches(key) {
     const { validFiles: batchFiles, ignoredFiles: ignoredNoteSyncFiles } =
       selectValidSyncBatchFiles(driveFiles);
@@ -1238,16 +1164,6 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       const previousFingerprint=driveAccountFingerprint || driveAccountBinding.getBoundFingerprint();
       if(!previousFingerprint || !vaultKey) throw new Error("حساب یا خزانهٔ فعلی برای تغییر امن حساب آماده نیست.");
 
-      // Stop new polling and let an in-flight sync finish before disconnecting
-      // its token. Pending outbox changes remain in the old account namespace.
-      clearTimeout(automaticNotesSyncTimer);
-      automaticNotesSyncTimer=null;
-      automaticNotesSyncRequested=false;
-      if(automaticNotesSyncRunning) await automaticNotesSyncRunning;
-      clearTimeout(automaticNotesSyncTimer);
-      automaticNotesSyncTimer=null;
-      automaticNotesSyncRequested=false;
-
       // saveQueue resolves false on persistence errors; never switch accounts
       // after a failed save. Re-encrypt the latest committed in-memory snapshot
       // under the old fingerprint before removing its active binding.
@@ -1299,17 +1215,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
   });
 
-  window.addEventListener("online", scheduleAutomaticNotesSync);
-  window.addEventListener("focus", scheduleAutomaticNotesSync);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") scheduleAutomaticNotesSync();
-  });
-  // Pull changes made on other devices while this tab remains open.
-  window.setInterval(() => {
-    if (document.visibilityState === "visible") scheduleAutomaticNotesSync();
-  }, 60000);
-
-  $("refreshDrive").addEventListener("click", async () => {
+ $("refreshDrive").addEventListener("click", async () => {
     const button = $("refreshDrive");
     button.disabled = true;
     button.classList.add("is-loading");
