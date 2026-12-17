@@ -11,6 +11,7 @@ import { cloneNoteSyncState, applyRemoteNoteSyncChange } from "./vault-sync-stat
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
 import { replayRemoteBatches, selectPendingBatchFiles } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
+import { syncNamespaceForAccount as resolveSyncNamespace } from "./sync-namespace.js";
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
@@ -913,13 +914,8 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     googleDrive:GoogleDrive
   });
   function syncNamespaceForAccount(fingerprint) {
-    if(!fingerprint) return "unbound";
-    let legacyOwner=localStorage.getItem(LEGACY_SYNC_OWNER_KEY);
-    if(!legacyOwner) {
-      localStorage.setItem(LEGACY_SYNC_OWNER_KEY,fingerprint);
-      legacyOwner=fingerprint;
-    }
-    return legacyOwner===fingerprint ? "default" : fingerprint;
+    const legacyOwner=localStorage.getItem(LEGACY_SYNC_OWNER_KEY);
+    return resolveSyncNamespace(fingerprint,legacyOwner);
   }
   async function seedAcknowledgedNotesCheckpoint() {
     if(!driveAccountFingerprint || !vaultKey) throw new Error("حساب و خزانه برای ثبت نقطه همگام‌سازی آماده نیستند.");
