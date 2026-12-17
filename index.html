@@ -8,7 +8,7 @@
   <title>NoteNest | دفترچه یادداشت</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <style>.public-info{max-width:760px;margin:24px auto;padding:20px 24px;text-align:center;color:var(--text,#34332e)}.public-info h2{font-size:1.25rem}.public-info p{line-height:1.9}.public-info nav{display:flex;justify-content:center;gap:18px;flex-wrap:wrap}.public-info a{color:inherit;text-underline-offset:4px}</style>
-  <link rel="stylesheet" href="./styles.css?v=behnam-20261217-3">
+  <link rel="stylesheet" href="./styles.css?v=behnam-20261217-4">
 </head>
 <body>
   <section class="vault-gate" id="vaultGate" aria-labelledby="vaultGateTitle">
@@ -132,7 +132,10 @@
             <div id="pswEntryRows" class="psw-entry-rows"></div>
           </section>
         </section>
-        <section class="notes-folder-browser" id="notesFolderBrowser" aria-label="پوشه‌های یادداشت‌ها"><div class="notes-folder-heading">پوشه‌ها</div><div id="notesFolderList" class="folder-list notes-folder-list"></div></section>
+        <section class="notes-folder-browser" id="notesFolderBrowser" aria-label="پوشه‌های یادداشت‌ها">
+          <div class="notes-folder-heading"><span>پوشه‌ها</span><button id="addFolderInline" type="button" aria-label="ساخت پوشهٔ اصلی">＋ پوشهٔ جدید</button></div>
+          <div id="notesFolderList" class="folder-list notes-folder-list"></div>
+        </section>
         <div class="notes-toolbar" id="notesToolbar"><span id="resultCount">۰ یادداشت</span><select id="sortSelect" aria-label="مرتب‌سازی"><option value="updated">آخرین تغییر</option><option value="created">قدیمی‌ترین</option><option value="title">عنوان</option></select></div>
         <div id="notesGrid" class="notes-grid"></div>
         <div id="emptyState" class="empty-state"><div class="empty-icon">✎</div><h2>هنوز یادداشتی اینجا نیست</h2><p>اولین یادداشتت را بساز؛ بقیه‌اش با تو.</p><button class="new-note" id="emptyNewNote">＋ ساخت یادداشت</button></div>
@@ -149,7 +152,11 @@
         <div class="editor-actions"><button class="icon-button subtle" id="favoriteNote" aria-label="علاقه‌مندی">☆</button><button class="danger-button" id="deleteNote">حذف</button></div>
       </header>
       <div class="editor-body">
-        <div class="editor-meta"><span id="editorFolderLabel">بدون پوشه</span><select id="noteFolder" aria-label="انتقال به پوشه"><option value="">بدون پوشه</option></select></div>
+        <div class="editor-meta">
+          <div class="editor-folder-current"><small>ذخیره در پوشه</small><strong id="editorFolderLabel">انتخاب نشده</strong></div>
+          <button class="folder-choose-button" id="chooseNoteFolder" type="button">انتخاب پوشه</button>
+          <select id="noteFolder" aria-label="پوشهٔ مقصد" hidden><option value="">انتخاب پوشه</option></select>
+        </div>
         <label class="sr-only" for="noteTitle">عنوان یادداشت</label>
         <input id="noteTitle" class="title-input" aria-label="عنوان یادداشت" placeholder="عنوان یادداشت..." maxlength="180">
         <label class="sr-only" for="noteContent">متن یادداشت</label>
@@ -160,6 +167,14 @@
       </div>
     </section>
   </div>
+  <dialog class="folder-picker-dialog" id="folderPickerDialog" aria-labelledby="folderPickerTitle">
+    <div class="folder-picker-panel">
+      <header><div><h2 id="folderPickerTitle">انتخاب پوشهٔ مقصد</h2><p>مسیر کامل هر پوشه را می‌بینی؛ برای ساخت زیرپوشه از دکمهٔ + کنار آن استفاده کن.</p></div>
+        <button id="closeFolderPicker" type="button" aria-label="بستن">×</button></header>
+      <button class="folder-picker-add-root" id="folderPickerAddRoot" type="button">＋ ساخت پوشهٔ اصلی</button>
+      <div class="folder-picker-tree" id="folderPickerTree"></div>
+    </div>
+  </dialog>
   <dialog class="action-dialog" id="actionDialog">
     <form method="dialog" id="actionForm">
       <h2 id="dialogTitle">ساخت پوشه</h2>
@@ -169,7 +184,7 @@
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=behnam-20261217-5"></script>
+  <script type="module" src="./app.js?v=behnam-20261217-6"></script>
   <script>
     // Register the preview worker in the background. App startup must never
     // wait for service-worker installation or controller takeover.
