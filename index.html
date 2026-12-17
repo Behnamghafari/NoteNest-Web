@@ -8,7 +8,7 @@
   <title>NoteNest | دفترچه یادداشت</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <style>.public-info{max-width:760px;margin:24px auto;padding:20px 24px;text-align:center;color:var(--text,#34332e)}.public-info h2{font-size:1.25rem}.public-info p{line-height:1.9}.public-info nav{display:flex;justify-content:center;gap:18px;flex-wrap:wrap}.public-info a{color:inherit;text-underline-offset:4px}</style>
-  <link rel="stylesheet" href="./styles.css?v=behnam-20261217-account-ui-1">
+  <link rel="stylesheet" href="./styles.css?v=behnam-20261217-app-lock-1">
 </head>
 <body>
   <section class="vault-gate" id="vaultGate" aria-labelledby="vaultGateTitle">
@@ -69,6 +69,7 @@
         <button class="mobile-menu" id="mobileMenu" aria-label="باز کردن منو">☰</button>
         <div class="page-heading"><h1 id="pageTitle">همه یادداشت‌ها</h1><p id="pageSubtitle">فکرهایت را اینجا نگه دار.</p></div>
         <label class="search-box"><span>⌕</span><input id="searchInput" type="search" placeholder="جست‌وجو در یادداشت‌ها..." autocomplete="off"></label>
+        <button class="app-lock-button" id="appLockButton" type="button" aria-label="قفل برنامه" title="قفل برنامه"><span aria-hidden="true">🔒</span></button>
         <button class="icon-button" id="topNewNote" aria-label="یادداشت جدید">＋</button>
       </header>
       <section class="content-area">
@@ -143,6 +144,28 @@
       </section>
     </main>
   </div>
+  <section class="app-lock-gate" id="appLockGate" hidden role="dialog" aria-modal="true" aria-labelledby="appLockTitle">
+    <div class="app-lock-card">
+      <div class="brand-mark vault-brand">N</div>
+      <h1 id="appLockTitle">قفل برنامه</h1>
+      <p id="appLockDescription">برای ادامه رمز قفل را وارد کن.</p>
+      <p class="app-lock-error" id="appLockError" role="alert" hidden></p>
+      <form id="appLockSetupForm" class="app-lock-form" hidden>
+        <label for="appLockPassword">رمز قفل جدید</label>
+        <input id="appLockPassword" type="password" dir="ltr" inputmode="text" minlength="4" maxlength="8" pattern="[A-Za-z0-9]{4,8}" autocomplete="new-password" autocapitalize="off" spellcheck="false" required>
+        <label for="appLockPasswordConfirm">تکرار رمز قفل</label>
+        <input id="appLockPasswordConfirm" type="password" dir="ltr" inputmode="text" minlength="4" maxlength="8" pattern="[A-Za-z0-9]{4,8}" autocomplete="new-password" autocapitalize="off" spellcheck="false" required>
+        <button class="vault-primary" id="appLockSetupButton" type="submit">ذخیره و فعال‌سازی قفل</button>
+      </form>
+      <form id="appLockUnlockForm" class="app-lock-form" hidden>
+        <label for="appLockUnlockPassword">رمز قفل برنامه</label>
+        <input id="appLockUnlockPassword" type="password" dir="ltr" inputmode="text" minlength="4" maxlength="8" pattern="[A-Za-z0-9]{4,8}" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+        <button class="vault-primary" id="appLockUnlockButton" type="submit">باز کردن قفل</button>
+        <button class="vault-link" id="resetAppLockWithVault" type="button">رمز قفل را فراموش کرده‌ام</button>
+      </form>
+      <p class="vault-footnote">این قفل برای محافظت از صفحه در همین مرورگر است؛ رمزگذاری اصلی خزانه مستقل از آن باقی می‌ماند.</p>
+    </div>
+  </section>
   <div class="editor-backdrop" id="editorBackdrop" hidden>
     <section class="editor-panel" role="region" aria-label="نمایش یادداشت">
       <header class="editor-header">
@@ -185,7 +208,7 @@
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=behnam-20261217-account-ui-1"></script>
+  <script type="module" src="./app.js?v=behnam-20261217-app-lock-1"></script>
   <script>
     // Register the preview worker in the background. App startup must never
     // wait for service-worker installation or controller takeover.
