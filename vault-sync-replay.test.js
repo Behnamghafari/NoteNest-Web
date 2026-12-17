@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { replayRemoteBatches } from "./vault-sync-replay.js";
+import { syncNamespaceForAccount } from "./sync-namespace.js";
 
 function batch(deviceId, firstSequence, revisions = []) {
   const changes = revisions.map((revision, index) => ({
@@ -213,4 +214,13 @@ test("incremental batch selection skips local and already-acknowledged files", a
     selectPendingBatchFiles(files, cursors, "local"),
     [files[2], files[4], files[5]]
   );
+});
+
+
+test("an unowned legacy sync namespace is never claimed by the first connected account", () => {
+  assert.equal(syncNamespaceForAccount("account-a", null), "account-a");
+  assert.equal(syncNamespaceForAccount("account-b", ""), "account-b");
+  assert.equal(syncNamespaceForAccount("account-a", "account-a"), "default");
+  assert.equal(syncNamespaceForAccount("account-b", "account-a"), "account-b");
+  assert.equal(syncNamespaceForAccount(null, null), "unbound");
 });
