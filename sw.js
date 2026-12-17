@@ -65,7 +65,7 @@ self.addEventListener("fetch", event => {
 
   const isAppAsset =
     ASSET_URLS.has(request.url) ||
-    /\\.(?:js|css|html|webmanifest)$/.test(url.pathname);
+    /\.(?:js|css|html|webmanifest)$/.test(url.pathname);
   if (!isAppAsset) return;
 
   event.respondWith((async () => {
