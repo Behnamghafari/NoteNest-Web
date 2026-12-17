@@ -477,11 +477,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   }
   function closeEditor() {
     if(!readOnlyMode&&!isViewingNote&&state.dirty){
-      if(!window.confirm("تغییرات ذخیره نشده‌اند. بدون ذخیره خارج می‌شوی؟"))return;
+      if(!window.confirm("تغییرات ذخیره نشده‌اند. بدون ذخیره خارج می‌شوی؟"))return false;
     }
     $("editorBackdrop").hidden=true;document.body.classList.remove("editor-open");
     state.activeId=null;editorDraft=null;editorIsNew=false;state.dirty=false;isViewingNote=false;
     render();
+    return true;
   }
   async function commitEditor() {
     if(readOnlyMode||isViewingNote||!editorDraft)return false;
@@ -645,7 +646,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   });
   $("themeToggle").addEventListener("click",()=>{state.dark=!state.dark;document.body.classList.toggle("dark",state.dark);localStorage.setItem(PREFS_STORAGE_KEY,JSON.stringify({dark:state.dark}));});
   $("lockVault").addEventListener("click",async()=>{
-    if(!$("editorBackdrop").hidden) closeEditor();
+    if(!$("editorBackdrop").hidden&&!closeEditor())return;
     await saveQueue;
     readOnlyMode=true;
     vaultKey?.fill(0);vaultKey=null;state.notes=[];state.folders=[];
