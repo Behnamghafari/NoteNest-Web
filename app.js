@@ -810,7 +810,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       }
 
       if (!batches.length) {
-        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles, downloadedBatches: 0 };
+        return { appliedBatches: 0, skippedBatches: 0, appliedChanges: 0, ignoredChanges: 0, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles, downloadedBatches: 0 };
       }
 
       const runReplay = async () => {
@@ -875,7 +875,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       if (summary.appliedBatches || summary.skippedBatches) {
         showToast(fa.format(summary.appliedBatches) + " بستهٔ جدید اعمال شد.");
       }
-      return { ...summary, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles, downloadedBatches: pendingFiles.length };
+      return { ...summary, knownBatches: batchFiles.length, ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles, downloadedBatches: pendingFiles.length };
     } finally {
       store.close();
     }
@@ -965,7 +965,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       ...stageTimes,
       driveFiles: files.length,
       knownNoteBatches: summary.knownBatches ?? 0,
-      ignoredMalformedNoteSyncFiles: ignoredNoteSyncFiles,
+      ignoredMalformedNoteSyncFiles: summary.ignoredMalformedNoteSyncFiles ?? 0,
       downloadedNoteBatches: summary.downloadedBatches,
       appliedNoteChanges: summary.appliedChanges
     });
