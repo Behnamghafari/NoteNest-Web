@@ -1,7 +1,7 @@
 import * as VaultCrypto from "./vault-crypto.js";
 import { createDriveAccountBinding } from "./drive-account-binding.js";
 import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
-import * as GoogleDrive from "./google-drive-module.js?v=google-retry-2";
+import * as GoogleDrive from "./google-drive-module.js?v=google-retry-3";
 import * as SyncBatch from "./vault-sync-batch.js";
 import { selectValidSyncBatchFiles } from "./vault-sync-drive.js";
 import * as SessionVault from "./session-vault.js?v=session-vault-2";
@@ -109,16 +109,13 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
     updateDriveButton();
     const connectButton = $("driveConnect");
-    connectButton.disabled = true;
-    connectButton.textContent = "در حال آماده‌سازی اتصال گوگل…";
+    // Preload Google Identity in the background. Never leave the primary
+    // action disabled while a third-party script is still downloading.
     GoogleDrive.prepareGoogleIdentity().then(() => {
-      connectButton.disabled = false;
-      updateDriveButton();
+      if (!connectButton.disabled) updateDriveButton();
       $("vaultError").hidden = true;
     }).catch(error => {
-      // Keep the failure visible and make the next click an explicit retry.
-      connectButton.disabled = false;
-      connectButton.textContent = "تلاش دوباره برای بارگذاری ورود گوگل";
+      if (!connectButton.disabled) connectButton.textContent = "تلاش دوباره برای بارگذاری ورود گوگل";
       gateError(error?.message || "آماده‌سازی ورود گوگل ناموفق بود.");
     });
     updateDriveAccountDisplay(null, "در حال بازیابی نشست امن…");
