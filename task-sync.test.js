@@ -112,7 +112,7 @@ test("Tasks Drive sync merges remote devices and uploads only the current device
       assert.equal(token, "active-token"); assert.equal(folderId, "notenest-folder"); return files;
     },
     async downloadEncryptedTaskSnapshot(token, fileId) {
-      assert.equal(fileId, "android-file"); return remoteBytes.slice();
+      assert.equal(fileId, "android-file"); return remoteBytes.slice().buffer;
     },
     async uploadEncryptedTaskSnapshot(token, folderId, fileName, bytes) {
       uploads.push({ token, folderId, fileName, snapshot: await decryptSnapshot(bytes, key) });
