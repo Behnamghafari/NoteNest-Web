@@ -649,6 +649,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
   document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{state.activeModule="notes";state.filter=b.dataset.filter;state.folderId=null;setActiveModule("notes");closeSidebar();}));
   document.querySelectorAll("[data-module]").forEach(b=>b.addEventListener("click",()=>{setActiveModule(b.dataset.module);closeSidebar();}));
   ["newNote","topNewNote","emptyNewNote"].forEach(idName=>$(idName).addEventListener("click",()=>{if(!readOnlyMode)openEditor();}));
+  $("mobileNewNote").addEventListener("click",()=>{if(!readOnlyMode)openEditor();});
   $("addFolder").addEventListener("click",()=>addFolder());
   $("addFolderInline").addEventListener("click",()=>addFolder(null));
   $("folderPickerAddRoot").addEventListener("click",()=>addFolder(null));
