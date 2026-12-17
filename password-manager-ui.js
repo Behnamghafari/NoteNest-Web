@@ -114,7 +114,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
     const folderSelect=$("pswFolderSelect"),folderRows=$("pswFolderRows"),entryRows=$("pswEntryRows");
     const folders=[];
     for(const folder of snapshot.folders.filter(x=>x.deletedAt===null)){
-      try{folders.push({record:folder,name:await decryptPasswordFolderName(getVaultKey(),folder.syncId,folder.encryptedName)});}
+      try{folders.push({record:folder,name:await decryptPasswordFolderName(managerKey),folder.syncId,folder.encryptedName)});}
       catch{folders.push({record:folder,name:"نام پوشه قابل رمزگشایی نیست"});}
     }
     const activeFolders=folders.sort((a,b)=>a.name.localeCompare(b.name));
@@ -132,7 +132,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
       rename.addEventListener("click",async()=>{
         const value=window.prompt("نام پوشه",item.name);if(value===null)return;
         if(!value.trim())return window.alert("نام پوشه نمی‌تواند خالی باشد.");
-        item.record.encryptedName=await encryptPasswordFolderName(getVaultKey(),item.record.syncId,value.trim());
+        item.record.encryptedName=await encryptPasswordFolderName(managerKey),item.record.syncId,value.trim());
         item.record.updatedAt=Date.now();await persistLocalSnapshot();await render();
       });
       const remove=node("button",{type:"button",className:"task-quiet task-danger"},"حذف");
@@ -150,7 +150,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
       (selectedFolderId===null?x.folderSyncId===null:x.folderSyncId===selectedFolderId));
     for(const record of records){
       let entry;
-      try{entry=await decryptPasswordEntry(getVaultKey(),record.syncId,record.folderSyncId,record.encryptedPayload);}
+      try{entry=await decryptPasswordEntry(managerKey),record.syncId,record.folderSyncId,record.encryptedPayload);}
       catch{const errorRow=node("article",{className:"psw-entry-row"},"محتوای این حساب قابل رمزگشایی نیست.");entryRows.append(errorRow);continue;}
       if(version!==renderVersion)return;
       const row=node("article",{className:"psw-entry-row"});
@@ -167,7 +167,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
         const website=window.prompt("وب‌سایت",entry.website);if(website===null)return;
         const notes=window.prompt("یادداشت",entry.notes);if(notes===null)return;
         const updated={...entry,title:title.trim(),username,password:passwordValue,website,notes};
-        record.encryptedPayload=await encryptPasswordEntry(getVaultKey(),updated);
+        record.encryptedPayload=await encryptPasswordEntry(managerKey),updated);
         record.folderSyncId=updated.folderSyncId??null;record.updatedAt=Date.now();record.deletedAt=null;
         await persistLocalSnapshot();await render();
       });
@@ -182,7 +182,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
   async function addFolder(){
     const name=$("pswNewFolderName").value.trim();if(!name)return;
     const syncId=crypto.randomUUID(),now=Date.now();
-    const encryptedName=await encryptPasswordFolderName(getVaultKey(),syncId,name);
+    const encryptedName=await encryptPasswordFolderName(managerKey),syncId,name);
     snapshot.folders.push({syncId,parentSyncId:selectedFolderId,encryptedName,createdAt:now,updatedAt:now,deletedAt:null});
     $("pswNewFolderName").value="";await persistLocalSnapshot();await render();
   }
@@ -194,7 +194,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
     const notes=window.prompt("یادداشت","");if(notes===null)return;
     const syncId=crypto.randomUUID(),now=Date.now();
     const entry={syncId,folderSyncId:selectedFolderId,title:title.trim(),icon:"key",username,password,otpSecret:null,website,notes,customFields:[]};
-    snapshot.entries.push({syncId,folderSyncId:selectedFolderId,encryptedPayload:await encryptPasswordEntry(getVaultKey(),entry),
+    snapshot.entries.push({syncId,folderSyncId:selectedFolderId,encryptedPayload:await encryptPasswordEntry(managerKey),entry),
       createdAt:now,updatedAt:now,deletedAt:null});
     await persistLocalSnapshot();await render();
   }
