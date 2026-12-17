@@ -87,7 +87,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   function revealApp(){
     $("vaultGate").hidden=true;
     document.querySelector(".app-shell").hidden=false;
-    for(const idName of ["newNote","topNewNote","emptyNewNote","addFolder","favoriteNote","deleteNote"]) $(idName).hidden=readOnlyMode;
+    for(const idName of ["newNote","topNewNote","emptyNewNote","addFolder","addFolderInline","favoriteNote","deleteNote"]) $(idName).hidden=readOnlyMode;
     $("noteTitle").readOnly=readOnlyMode;
     $("noteContent").readOnly=readOnlyMode;
     $("noteFolder").disabled=readOnlyMode;
@@ -461,7 +461,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     }
     for(const {folder,depth} of buildFolderTree(state.folders)){
       const row=document.createElement("div");row.className="folder-picker-row";
-      row.style.setProperty("--folder-depth",String(depth));
+      row.style.paddingInlineStart=`${depth*14}px`;
       const choose=document.createElement("button");choose.type="button";choose.className="folder-picker-choice";
       const name=document.createElement("strong");name.textContent=folder.name;
       const path=document.createElement("small");path.textContent=getFolderPath(folder.id,state.folders);
@@ -501,7 +501,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     $("noteFolder").disabled=readOnlyMode||isViewingNote;
     renderFolderOptions(editorDraft.folderId);$("favoriteNote").textContent=editorDraft.favorite?"★":"☆";
     $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
-    $("editorFolderLabel").textContent=folderName(editorDraft.folderId);
+    $("editorFolderLabel").textContent=editorDraft.folderId?folderName(editorDraft.folderId):"هنوز انتخاب نشده";
     $("chooseNoteFolder").hidden=readOnlyMode||isViewingNote;
     $("chooseNoteFolder").disabled=readOnlyMode||isViewingNote;
     $("editorBackdrop").hidden=false;
@@ -575,7 +575,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     editorDraft.title=$("noteTitle").value;
     editorDraft.content=$("noteContent").value;
     editorDraft.folderId=$("noteFolder").value||null;
-    $("editorFolderLabel").textContent=folderName(editorDraft.folderId);
+    $("editorFolderLabel").textContent=editorDraft.folderId?folderName(editorDraft.folderId):"هنوز انتخاب نشده";
     $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
     updateWordCount();
   }
