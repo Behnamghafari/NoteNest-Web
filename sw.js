@@ -1,4 +1,4 @@
-const CACHE = "notenest-behnam-v18";
+const CACHE = "notenest-behnam-v19";
 const CACHE_PREFIX = "notenest-behnam-";
 const ASSETS = [
   "./",
@@ -7,6 +7,7 @@ const ASSETS = [
   "./app.js",
   "./manifest.webmanifest",
   "./vault-crypto.js",
+  "./app-lock.js",
   "./drive-config.js",
   "./google-drive.js",
   "./google-drive-module.js",
