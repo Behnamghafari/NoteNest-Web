@@ -22,7 +22,7 @@ function loadGoogleIdentity() {
     const script = document.createElement("script");
     let timeoutId;
     const finish = error => {
-      if (timeoutId) window.clearTimeout(timeoutId);
+      if (timeoutId) clearTimeout(timeoutId);
       if (error) reject(error);
       else resolve();
     };
@@ -36,7 +36,7 @@ function loadGoogleIdentity() {
     script.addEventListener("error", () => {
       finish(new Error("بارگذاری سرویس ورود گوگل ناموفق بود. اتصال اینترنت و دسترسی به accounts.google.com را بررسی و دوباره تلاش کن."));
     }, { once: true });
-    timeoutId = window.setTimeout(() => {
+    timeoutId = setTimeout(() => {
       script.remove();
       finish(new Error("بارگذاری سرویس ورود گوگل بیش از ۱۵ ثانیه طول کشید. اتصال اینترنت یا VPN را بررسی و دوباره تلاش کن."));
     }, 15000);
