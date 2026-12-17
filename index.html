@@ -143,6 +143,13 @@
         <div id="emptyState" class="empty-state"><div class="empty-icon">✎</div><h2>هنوز یادداشتی اینجا نیست</h2><p>اولین یادداشتت را بساز؛ بقیه‌اش با تو.</p><button class="new-note" id="emptyNewNote">＋ ساخت یادداشت</button></div>
       </section>
     </main>
+    <nav class="mobile-bottom-nav" aria-label="ناوبری اصلی موبایل">
+      <button class="mobile-nav-item active" type="button" data-filter="all"><span aria-hidden="true">▤</span><small>یادداشت‌ها</small></button>
+      <button class="mobile-nav-item" type="button" data-filter="favorite"><span aria-hidden="true">☆</span><small>علاقه‌مندی</small></button>
+      <button class="mobile-nav-item" type="button" data-module="tasks"><span aria-hidden="true">☑</span><small>کارها</small></button>
+      <button class="mobile-nav-item" type="button" data-module="passwords"><span aria-hidden="true">▣</span><small>گاوصندوق</small></button>
+    </nav>
+    <button class="mobile-create-button" id="mobileNewNote" type="button" aria-label="یادداشت جدید">＋</button>
   </div>
   <section class="app-lock-gate" id="appLockGate" hidden role="dialog" aria-modal="true" aria-labelledby="appLockTitle">
     <div class="app-lock-card">
