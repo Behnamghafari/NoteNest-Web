@@ -20,16 +20,26 @@ function loadGoogleIdentity() {
   const selector = 'script[data-notenest-google-identity="true"]';
   scriptPromise = new Promise((resolve, reject) => {
     const script = document.createElement("script");
+    let timeoutId;
+    const finish = error => {
+      if (timeoutId) window.clearTimeout(timeoutId);
+      if (error) reject(error);
+      else resolve();
+    };
     script.src = GOOGLE_IDENTITY_SCRIPT;
     script.async = true;
     script.dataset.notenestGoogleIdentity = "true";
     script.addEventListener("load", () => {
-      if (window.google?.accounts?.oauth2) resolve();
-      else reject(new Error("کتابخانه ورود گوگل بارگذاری شد اما سرویس OAuth در دسترس نیست."));
+      if (window.google?.accounts?.oauth2) finish();
+      else finish(new Error("کتابخانه ورود گوگل بارگذاری شد اما سرویس OAuth در دسترس نیست."));
     }, { once: true });
     script.addEventListener("error", () => {
-      reject(new Error("بارگذاری سرویس ورود گوگل ناموفق بود. اتصال اینترنت و دسترسی به accounts.google.com را بررسی و دوباره تلاش کن."));
+      finish(new Error("بارگذاری سرویس ورود گوگل ناموفق بود. اتصال اینترنت و دسترسی به accounts.google.com را بررسی و دوباره تلاش کن."));
     }, { once: true });
+    timeoutId = window.setTimeout(() => {
+      script.remove();
+      finish(new Error("بارگذاری سرویس ورود گوگل بیش از ۱۵ ثانیه طول کشید. اتصال اینترنت یا VPN را بررسی و دوباره تلاش کن."));
+    }, 15000);
     document.head.append(script);
   }).catch(error => {
     scriptPromise = null;
