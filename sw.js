@@ -1,10 +1,11 @@
-const CACHE = "notenest-behnam-v26";
+const CACHE = "notenest-behnam-v27";
 const CACHE_PREFIX = "notenest-behnam-";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./markdown-renderer.js",
   "./manifest.webmanifest",
   "./vault-crypto.js",
   "./app-lock.js",
@@ -64,7 +65,7 @@ self.addEventListener("fetch", event => {
 
   const isAppAsset =
     ASSET_URLS.has(request.url) ||
-    /\.(?:js|css|html|webmanifest)$/.test(url.pathname);
+    /\\.(?:js|css|html|webmanifest)$/.test(url.pathname);
   if (!isAppAsset) return;
 
   event.respondWith((async () => {
