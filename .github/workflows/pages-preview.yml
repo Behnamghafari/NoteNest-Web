@@ -73,6 +73,10 @@ jobs:
         with:
           path: dist
 
+      # GitHub's artifact metadata endpoint can briefly lag behind upload completion.
+      - name: Wait for Pages artifact indexing
+        run: sleep 10
+
       - name: Deploy preview alongside production
         id: deployment
         uses: actions/deploy-pages@v4
