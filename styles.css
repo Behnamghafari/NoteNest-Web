@@ -205,3 +205,18 @@ body.editor-open{overflow:hidden}
 @media(max-width:620px){.sidebar-backdrop{position:fixed;inset:0;z-index:3;display:block;background:#10151066;backdrop-filter:blur(1px)}.sidebar-backdrop[hidden]{display:none}.sidebar{z-index:4}}
 
 .account-switch-button{width:100%;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:11px;background:var(--surface2);color:var(--text);padding:11px 12px;font-size:12px;font-weight:600;margin-bottom:10px}.account-switch-button span{font-size:17px;color:var(--accent)}.account-switch-button:hover{border-color:var(--accent);background:var(--accent-soft)}.account-switch-button:disabled{opacity:.55;cursor:wait}
+
+
+/* Mandatory, account-scoped local screen lock. */
+.app-lock-button{flex:0 0 42px;width:42px;height:42px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);font-size:19px}
+.app-lock-button:hover{border-color:var(--accent);background:var(--accent-soft)}
+.app-lock-gate{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:22px;background:var(--bg);overflow:auto}
+.app-lock-card{width:min(420px,100%);background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:30px;box-shadow:var(--shadow)}
+.app-lock-card h1{text-align:center;font-size:21px;margin:0 0 9px}
+.app-lock-card>p:not(.app-lock-error){text-align:center;color:var(--muted);font-size:12px;line-height:2;margin:0 0 20px}
+.app-lock-form{display:grid;gap:10px}
+.app-lock-form label{font-size:12px;color:var(--muted);margin-top:5px}
+.app-lock-form input{width:100%;border:1px solid var(--line);border-radius:11px;padding:13px;background:var(--bg);color:var(--text);outline:0;letter-spacing:.08em}
+.app-lock-error{background:#f9e9e6;color:#9b4035;padding:10px;border-radius:9px;font-size:12px;line-height:1.8}
+.app-lock-form button:disabled{opacity:.6;cursor:wait}
+@media(max-width:620px){.app-lock-button{width:38px;height:38px;flex-basis:38px;border-radius:10px;font-size:17px}.app-lock-card{padding:24px 20px}}
