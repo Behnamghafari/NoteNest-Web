@@ -2,6 +2,12 @@
 import { decryptPasswordManagerSnapshot, encryptPasswordManagerSnapshot, decodePasswordManagerText, encodePasswordManagerText } from "./password-manager-crypto.js";
 const MAX_BYTES=32*1024*1024;
 const MAX_FOLDERS=5000,MAX_ENTRIES=20000;
+function asBytes(value){
+  if(value instanceof Uint8Array)return value;
+  if(value instanceof ArrayBuffer)return new Uint8Array(value);
+  if(ArrayBuffer.isView(value))return new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
+  throw new TypeError("Drive returned an invalid encrypted Password Manager byte buffer.");
+}
 
 export function validatePasswordManagerSnapshot(snapshot){
   if(!snapshot||snapshot.version!==1||!Number.isSafeInteger(snapshot.exportedAt)||
@@ -126,7 +132,7 @@ export async function synchronizePasswordManagerSnapshot({
   const local=validatePasswordManagerSnapshot(localSnapshot);
   let remoteSnapshot=null,remoteMetadata=null;
   if(remote){
-    const bytes=await driveStore.downloadPasswordManagerSnapshot(accessToken,remote.id);
+    const bytes=asBytes(await driveStore.downloadPasswordManagerSnapshot(accessToken,remote.id));
     try{
       const envelope=decodePasswordManagerEnvelope(bytes,metadata);
       remoteMetadata=envelope.keyMetadata;
@@ -165,7 +171,7 @@ export async function readPasswordManagerMetadata({accessToken,noteNestFolderId,
   const folderId=await driveStore.ensurePasswordManagerFolder(accessToken,noteNestFolderId);
   const remote=await driveStore.findPasswordManagerSnapshot(accessToken,folderId);
   if(!remote) return null;
-  const bytes=await driveStore.downloadPasswordManagerSnapshot(accessToken,remote.id);
+  const bytes=asBytes(await driveStore.downloadPasswordManagerSnapshot(accessToken,remote.id));
   try{return decodePasswordManagerEnvelope(bytes).keyMetadata;}
   finally{bytes.fill(0);}
 }
