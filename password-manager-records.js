@@ -1,7 +1,7 @@
 // Field-level records use the derived Password Manager session key, matching Android PasswordManagerSession.
 const encoder=new TextEncoder(),decoder=new TextDecoder("utf-8",{fatal:true});
 const CIPHER="AES-256-GCM";
-function assertKey(key){if(!(key instanceof Uint8Array)||key.length!==32)throw new TypeError("Invalid NoteNest root vault key.");}
+function assertKey(key){if(!(key instanceof Uint8Array)||key.length!==32)throw new TypeError("Invalid Password Manager session key.");}
 function b64(bytes){let s="";for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
 function unb64(value){
  if(typeof value!=="string"||! /^[A-Za-z0-9_-]+$/.test(value))throw new TypeError("Invalid encrypted record Base64URL.");
