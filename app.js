@@ -31,7 +31,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   let activeDriveAccount = null, driveSnapshotModifiedTime = null, pendingSnapshotDocumentText = null;
   const fa = new Intl.NumberFormat("fa-IR");
   let toastTimer = null, editorMode = "write", isViewingNote = false;
-  let editorDraft = null, editorIsNew = false;
+  let editorDraft = null, editorIsNew = false, pendingFolderParentId = null;
   const expandedFolderIds = new Set();
 
   function loadPreferences() {
@@ -363,7 +363,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
         parentId=foldersById.get(parentId)?.parentSyncId??null;
       }
       if(!visible)continue;
-      const row=document.createElement("div");row.className="folder-row";
+      const row=document.createElement("div");row.className="folder-row";row.dataset.depth=String(depth);
       const hasChildren=(childCounts.get(folder.id)||0)>0;
       const toggle=document.createElement("button");
       toggle.type="button";toggle.className="folder-toggle";
@@ -380,12 +380,21 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       b.type="button";
       b.className="folder-item"+(state.filter==="folder"&&state.folderId===folder.id?" active":"");
       b.setAttribute("aria-level",String(depth+1));
-      const icon=document.createElement("span");icon.className="folder-symbol";icon.textContent="▱";
+      const icon=document.createElement("span");icon.className="folder-symbol";icon.textContent=depth?"↳":"▱";
+      const copy=document.createElement("span");copy.className="folder-copy";
       const name=document.createElement("span");name.className="folder-name";name.textContent=folder.name;
+      const path=document.createElement("small");path.className="folder-path";
+      path.textContent=folder.parentSyncId?getFolderPath(folder.parentSyncId,state.folders):"پوشهٔ اصلی";
       const count=document.createElement("small");count.className="folder-count";count.textContent=fa.format(state.notes.filter(n=>n.folderId===folder.id).length);
-      b.append(icon,name,count);
+      copy.append(name,path);b.append(icon,copy,count);
       b.addEventListener("click",()=>{state.filter="folder";state.folderId=folder.id;setHeading();render();closeSidebar();});
-      row.append(toggle,b);container.append(row);
+      const addChild=document.createElement("button");
+      addChild.type="button";addChild.className="folder-add-child";addChild.textContent="＋";
+      addChild.title="ساخت زیرپوشه در "+getFolderPath(folder.id,state.folders);
+      addChild.setAttribute("aria-label",addChild.title);
+      addChild.hidden=readOnlyMode;
+      addChild.addEventListener("click",event=>{event.stopPropagation();addFolder(folder.id);});
+      row.append(toggle,b,addChild);container.append(row);
     }
   }
   function render() {
@@ -443,6 +452,37 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     for(const {folder,depth} of buildFolderTree(state.folders)){const o=document.createElement("option");o.value=folder.id;o.textContent="　".repeat(depth)+folder.name;select.append(o);}
     select.value=selected||"";
   }
+  function renderFolderPicker() {
+    const tree=$("folderPickerTree");tree.replaceChildren();
+    if(!state.folders.length){
+      const empty=document.createElement("p");empty.className="folder-picker-empty";
+      empty.textContent="هنوز پوشه‌ای نساخته‌ای. ابتدا یک پوشهٔ اصلی بساز.";
+      tree.append(empty);return;
+    }
+    for(const {folder,depth} of buildFolderTree(state.folders)){
+      const row=document.createElement("div");row.className="folder-picker-row";
+      row.style.setProperty("--folder-depth",String(depth));
+      const choose=document.createElement("button");choose.type="button";choose.className="folder-picker-choice";
+      const name=document.createElement("strong");name.textContent=folder.name;
+      const path=document.createElement("small");path.textContent=getFolderPath(folder.id,state.folders);
+      choose.append(name,path);choose.addEventListener("click",()=>chooseNoteFolder(folder.id));
+      const add=document.createElement("button");add.type="button";add.className="folder-picker-add-child";
+      add.textContent="＋";add.title="ساخت زیرپوشه در "+path.textContent;add.hidden=readOnlyMode;
+      add.addEventListener("click",()=>addFolder(folder.id));
+      row.append(choose,add);tree.append(row);
+    }
+  }
+  function openFolderPicker() {
+    if(readOnlyMode||isViewingNote)return;
+    renderFolderPicker();
+    $("folderPickerDialog").showModal();
+  }
+  function chooseNoteFolder(folderId) {
+    if(readOnlyMode||isViewingNote||!state.folders.some(folder=>folder.id===folderId))return;
+    $("noteFolder").value=folderId;
+    $("folderPickerDialog").close();
+    scheduleSave();
+  }
   function openEditor(noteId=null) {
     let note=state.notes.find(n=>n.id===noteId);
     editorIsNew=!note;
@@ -462,6 +502,8 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     renderFolderOptions(editorDraft.folderId);$("favoriteNote").textContent=editorDraft.favorite?"★":"☆";
     $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
     $("editorFolderLabel").textContent=folderName(editorDraft.folderId);
+    $("chooseNoteFolder").hidden=readOnlyMode||isViewingNote;
+    $("chooseNoteFolder").disabled=readOnlyMode||isViewingNote;
     $("editorBackdrop").hidden=false;
     document.body.classList.add("editor-open");
     $("editNote").hidden=!isViewingNote||readOnlyMode;
@@ -476,6 +518,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     isViewingNote=false;
     $("noteTitle").readOnly=false;$("noteContent").readOnly=false;$("noteFolder").disabled=false;
     $("editNote").hidden=true;$("editor-mode-switch").hidden=false;
+    $("chooseNoteFolder").hidden=false;$("chooseNoteFolder").disabled=false;
     setEditorMode("write");
     $("noteTitle").focus();
   }
@@ -544,10 +587,13 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     $("actionDialog").showModal();
     if(placeholder)setTimeout(()=>$("dialogInput").focus(),20);
   }
-  function addFolder() {
+  function addFolder(parentId=(state.filter==="folder"?state.folderId:null)) {
     if(readOnlyMode)return;
-    const nested=state.filter==="folder"&&state.folderId;
-    askDialog(nested?"ساخت زیرپوشه":"ساخت پوشه",nested?"زیرپوشه داخل مسیر انتخاب‌شده ساخته می‌شود.":"نامی برای پوشه جدید انتخاب کن.","نام پوشه");
+    pendingFolderParentId=parentId&&state.folders.some(folder=>folder.id===parentId)?parentId:null;
+    const parentPath=pendingFolderParentId?getFolderPath(pendingFolderParentId,state.folders):"";
+    askDialog(pendingFolderParentId?"ساخت زیرپوشه":"ساخت پوشهٔ اصلی",
+      pendingFolderParentId?"پوشهٔ جدید داخل «"+parentPath+"» ساخته می‌شود.":"یک پوشهٔ اصلی جدید بساز.",
+      "نام پوشه");
   }
   function deleteActive() {
     if(readOnlyMode)return;
@@ -558,10 +604,14 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{state.activeModule="notes";state.filter=b.dataset.filter;state.folderId=null;setActiveModule("notes");closeSidebar();}));
   document.querySelectorAll("[data-module]").forEach(b=>b.addEventListener("click",()=>{setActiveModule(b.dataset.module);closeSidebar();}));
   ["newNote","topNewNote","emptyNewNote"].forEach(idName=>$(idName).addEventListener("click",()=>{if(!readOnlyMode)openEditor();}));
-  $("addFolder").addEventListener("click",addFolder);
+  $("addFolder").addEventListener("click",()=>addFolder());
+  $("addFolderInline").addEventListener("click",()=>addFolder(null));
+  $("folderPickerAddRoot").addEventListener("click",()=>addFolder(null));
+  $("chooseNoteFolder").addEventListener("click",openFolderPicker);
+  $("closeFolderPicker").addEventListener("click",()=>$("folderPickerDialog").close());
   $("actionForm").addEventListener("submit",async e=>{
     e.preventDefault();const action=e.submitter?.value;$("actionDialog").close();
-    if(action!=="confirm")return;
+    if(action!=="confirm"){pendingFolderParentId=null;return;}
     if($("dialogInput").hidden){
       const note=state.notes.find(n=>n.id===state.activeId);if(!note)return;
       const previousNotes=state.notes;
@@ -578,21 +628,22 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       setHeading();render();showToast("یادداشت حذف شد.");
     }else{
       const name=$("dialogInput").value.trim();if(!name)return;
-      const parentSyncId=state.filter==="folder"?state.folderId:null;
+      const parentSyncId=pendingFolderParentId&&state.folders.some(folder=>folder.id===pendingFolderParentId)?pendingFolderParentId:null;
+      pendingFolderParentId=null;
       if(state.folders.some(f=>f.name.trim()===name&&(f.parentSyncId??null)===parentSyncId)){showToast("پوشه‌ای با این نام در این مسیر وجود دارد.");return;}
-      const previousFilter=state.filter,previousFolderId=state.folderId;
       const now=Date.now(),folderId=id();
       state.folders.push({id:folderId,name,parentSyncId,createdAt:now,updatedAt:now,syncOverride:null});
-      state.filter="folder";state.folderId=folderId;
+      if(parentSyncId)expandedFolderIds.add(parentSyncId);
       const saved=await persist();
       if(!saved){
         state.folders=state.folders.filter(folder=>folder.id!==folderId);
-        state.filter=previousFilter;state.folderId=previousFolderId;
         setHeading();render();
         showToast("ساخت پوشه ذخیره نشد؛ اطلاعات قبلی حفظ شد.");
         return;
       }
-      setHeading();render();showToast(parentSyncId?"زیرپوشه ساخته شد.":"پوشه ساخته شد.");
+      setHeading();render();
+      if(!$("folderPickerDialog").open)showToast(parentSyncId?"زیرپوشه ساخته شد.":"پوشه ساخته شد.");
+      else renderFolderPicker();
     }
   });
   $("closeEditor").addEventListener("click",closeEditor);
@@ -614,6 +665,9 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   $("noteTitle").addEventListener("input",scheduleSave);$("noteContent").addEventListener("input",scheduleSave);
   $("editorWriteMode").addEventListener("click",()=>setEditorMode("write"));$("editorPreviewMode").addEventListener("click",()=>setEditorMode("preview"));
   $("noteFolder").addEventListener("change",scheduleSave);
+  $("folderPickerDialog").addEventListener("click",event=>{
+    if(event.target===$("folderPickerDialog"))$("folderPickerDialog").close();
+  });
   $("favoriteNote").addEventListener("click",async()=>{
     if(readOnlyMode)return;
     if(isViewingNote){
