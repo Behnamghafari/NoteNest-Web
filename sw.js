@@ -1,4 +1,4 @@
-const CACHE = "notenest-behnam-v12";
+const CACHE = "notenest-behnam-v13";
 const CACHE_PREFIX = "notenest-behnam-";
 const ASSETS = [
   "./",
@@ -18,6 +18,7 @@ const ASSETS = [
   "./vault-sync-store.js",
   "./vault-sync-replay.js",
   "./vault-sync-state.js",
+  "./folder-tree.js",
   "./sync-scope.js",
   "./vault-sync-outbox.js",
   "./tasks-ui.js",
