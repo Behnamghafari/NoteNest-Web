@@ -9,6 +9,7 @@ import * as VaultLocalStore from "./vault-local-store.js";
 import { noteFromSnapshot, noteToSnapshot } from "./vault-snapshot-mapper.js";
 import { cloneNoteSyncState, applyRemoteNoteSyncChange } from "./vault-sync-state.js";
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
+import { auditSnapshotAgainstRevisions } from "./vault-sync-audit.js";
 import { replayRemoteBatches, selectPendingBatchFiles } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
 import { syncNamespaceForAccount as resolveSyncNamespace } from "./sync-namespace.js";
@@ -1096,6 +1097,27 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     if (!rootFolder) throw new Error("پوشهٔ NoteNest در Google Drive پیدا نشد.");
     finishStage("findFolder");
     driveFolderId = rootFolder.id;
+
+    // Check the currently decrypted local snapshot before a changed Drive
+    // snapshot is allowed to replace it. A cursor/revision mismatch is a
+    // recovery condition, not permission to reset cursors or overwrite data.
+    const auditStore = await openSyncStore({ namespace: syncNamespaceForAccount(driveAccountFingerprint) });
+    let snapshotAudit;
+    try {
+      snapshotAudit = auditSnapshotAgainstRevisions(
+        { notes: state.notes, folders: state.folders },
+        await auditStore.listRevisionRecords()
+      );
+    } finally {
+      auditStore.close();
+    }
+    if (!snapshotAudit.consistent) {
+      console.error("[NoteNest sync] Local snapshot/revision mismatch:", snapshotAudit);
+      throw new Error("همگام‌سازی برای محافظت از داده‌ها متوقف شد: نسخهٔ محلی با " +
+        fa.format(snapshotAudit.mismatches.length) +
+        " سابقهٔ همگام‌سازی ناسازگار است. هیچ cursor یا فایل Drive تغییر نکرد.");
+    }
+
     // Pull and replay Android changes before publishing the browser's merged
     // state. Publishing first can resurrect stale records or undo remote scope
     // changes when this browser has been offline.
