@@ -14,6 +14,8 @@ import { replayRemoteBatches, selectPendingBatchFiles } from "./vault-sync-repla
 import { selectSharedEntities } from "./sync-scope.js";
 import { syncNamespaceForAccount as resolveSyncNamespace } from "./sync-namespace.js";
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
+import { buildSnapshotChanges } from "./vault-sync-diff.js";
+import { decideNotesSyncDirection } from "./vault-sync-guard.js";
 import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
@@ -936,6 +938,11 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     return navigator.locks.request("notenest-vault-sync-outbox",{mode:"exclusive"},async()=>{
       const store=await openSyncStore({namespace:syncNamespaceForAccount(driveAccountFingerprint)});
       try {
+        const existingOutbox=await store.listOutboxBatches();
+        if(existingOutbox.length) {
+          throw new Error("صف ارسال قدیمی شامل " + fa.format(existingOutbox.length) +
+            " بسته است؛ برای جلوگیری از انتشار دادهٔ قدیمی، ارسال متوقف شد.");
+        }
         const deviceId=await store.getOrCreateDeviceId();
         let checkpoint=await store.getMetaValue("acknowledgedSnapshot");
         if(!checkpoint) {
@@ -1103,11 +1110,20 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     // recovery condition, not permission to reset cursors or overwrite data.
     const auditStore = await openSyncStore({ namespace: syncNamespaceForAccount(driveAccountFingerprint) });
     let snapshotAudit;
+    let syncReadiness;
     try {
       snapshotAudit = auditSnapshotAgainstRevisions(
         { notes: state.notes, folders: state.folders },
         await auditStore.listRevisionRecords()
       );
+      const outbox = await auditStore.listOutboxBatches();
+      const acknowledged = await auditStore.getMetaValue("acknowledgedSnapshot");
+      if (!acknowledged) {
+        throw new Error("نقطهٔ تأییدشدهٔ همگام‌سازی پیدا نشد؛ برای جلوگیری از ارسال اشتباه، ابتدا وضعیت محلی باید بررسی شود.");
+      }
+      const previousSnapshot = await VaultCrypto.decryptSnapshotDocument(acknowledged, vaultKey);
+      const localChanges = buildSnapshotChanges(previousSnapshot, toSharedSyncProjection()).length;
+      syncReadiness = { outboxCount: outbox.length, localChangeCount: localChanges };
     } finally {
       auditStore.close();
     }
@@ -1116,6 +1132,10 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       throw new Error("همگام‌سازی برای محافظت از داده‌ها متوقف شد: نسخهٔ محلی با " +
         fa.format(snapshotAudit.mismatches.length) +
         " سابقهٔ همگام‌سازی ناسازگار است. هیچ cursor یا فایل Drive تغییر نکرد.");
+    }
+    if (syncReadiness.outboxCount) {
+      throw new Error("ارسال متوقف شد: " + fa.format(syncReadiness.outboxCount) +
+        " بستهٔ قدیمی در صف محلی وجود دارد. این بسته‌ها بدون بررسی دوباره منتشر نمی‌شوند و هیچ اطلاعاتی حذف نشده است.");
     }
 
     // Pull and replay Android changes before publishing the browser's merged
@@ -1129,6 +1149,55 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
 
     const remoteModifiedTime = vaultFile.modifiedTime || null;
     const savedModifiedTime = localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+    const remoteSnapshotChanged = Boolean(
+      !savedModifiedTime || !remoteModifiedTime || savedModifiedTime !== remoteModifiedTime
+    );
+    let pendingRemoteBatchCount = 0;
+    if (syncReadiness.localChangeCount > 0) {
+      const { validFiles } = selectValidSyncBatchFiles(files);
+      const pendingStore = await openSyncStore({ namespace: syncNamespaceForAccount(driveAccountFingerprint) });
+      try {
+        const localDeviceId = await pendingStore.getOrCreateDeviceId();
+        const cursors = new Map();
+        for (const entry of validFiles) {
+          if (!cursors.has(entry.deviceId)) cursors.set(entry.deviceId, await pendingStore.getCursor(entry.deviceId));
+        }
+        pendingRemoteBatchCount = selectPendingBatchFiles(validFiles, cursors, localDeviceId).length;
+      } finally {
+        pendingStore.close();
+      }
+    }
+    const direction = decideNotesSyncDirection({
+      ...syncReadiness,
+      remoteSnapshotChanged,
+      pendingRemoteBatchCount
+    });
+    if (direction.action === "stop") {
+      const reason = direction.reason === "pending-outbox"
+        ? "صف ارسال قدیمی نیازمند بررسی است."
+        : "هم یادداشت‌های وب تغییر کرده‌اند و هم Drive تغییر جدید دارد. برای جلوگیری از بازنویسی یا گم‌شدن یادداشت‌ها، ابتدا باید تعارض‌ها بررسی شوند.";
+      throw new Error("همگام‌سازی ایمن متوقف شد: " + reason + " نسخهٔ محلی و فایل‌های Drive دست‌نخورده باقی ماندند.");
+    }
+    if (direction.action === "publish-local") {
+      const published = await publishLocalNotesChanges();
+      driveFiles = files;
+      driveSnapshotModifiedTime = remoteModifiedTime;
+      if (remoteModifiedTime) {
+        localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, remoteModifiedTime);
+        localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,remoteModifiedTime);
+      }
+      if (!boundFingerprint) driveAccountBinding.stage(account.accountFingerprint);
+      driveAccountBinding.commit();
+      setHeading();
+      render();
+      const totalSeconds = Math.round((performance.now() - syncStartedAt) / 1000);
+      updateDriveAccountDisplay(account,
+        "ارسال انجام شد · " + fa.format(published.changes) + " تغییر · " +
+        fa.format(published.publishedBatches) + " بسته منتشرشده · " +
+        fa.format(totalSeconds) + " ثانیه");
+      if (!quiet) showToast("یادداشت‌های وب با موفقیت برای دریافت در اندروید ارسال شدند.");
+      return published;
+    }
     if (!savedModifiedTime || !remoteModifiedTime || savedModifiedTime !== remoteModifiedTime) {
       const bytes = new Uint8Array(await GoogleDrive.downloadEncryptedFile(vaultFile.id));
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -1145,9 +1214,6 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
 
     finishStage("downloadVaultSnapshot");
     driveFiles = files;
-    const remoteSnapshotChanged = Boolean(
-      !savedModifiedTime || !remoteModifiedTime || savedModifiedTime !== remoteModifiedTime
-    );
     driveSnapshotModifiedTime = remoteModifiedTime;
     const summary = await applyRemoteBatches(vaultKey);
     finishStage("replayNotes");
@@ -1157,10 +1223,10 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     if (remoteSnapshotChanged && !summary.appliedChanges) {
       await writeEncryptedVault();
     }
+    // No local edits were pending before this pull, so the fully replayed
+    // merged snapshot is now the safe acknowledged base for the next web edit.
+    await saveAcknowledgedNotesCheckpoint();
 
-    // Safety pause: this button is receive-only until queued local changes
-    // can be reconciled against the remote revision history. Never publish
-    // stale outbox entries from this refresh path.
     finishStage("persistNotes");
     // Manual refresh is intentionally Notes-only for now.
     // Tasks and Password Manager remain untouched until their sync paths are re-enabled.
@@ -1195,7 +1261,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       fa.format(totalSeconds) + " ثانیه");
     if (!quiet) {
       showToast("دریافت " + fa.format(summary.appliedChanges) +
-        " تغییر انجام شد. ارسال تغییرات وب موقتاً متوقف است تا صف‌های قدیمی ایمن‌سازی شوند.");
+        " تغییر انجام شد. تغییرات جدید وب در همگام‌سازی بعدی قابل ارسال هستند.");
     }
     return summary;
   }
