@@ -600,7 +600,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     const note=state.notes.find(n=>n.id===state.activeId);if(!note)return;
     askDialog("حذف یادداشت","آیا از حذف این یادداشت مطمئنی؟");
   }
-  function closeSidebar(){$("sidebar").classList.remove("open");}
+  function closeSidebar(){ $("sidebar").classList.remove("open"); $("sidebarBackdrop").hidden=true; $("mobileMenu").setAttribute("aria-expanded","false"); $("mobileMenu").setAttribute("aria-label","باز کردن منو"); }
   document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{state.activeModule="notes";state.filter=b.dataset.filter;state.folderId=null;setActiveModule("notes");closeSidebar();}));
   document.querySelectorAll("[data-module]").forEach(b=>b.addEventListener("click",()=>{setActiveModule(b.dataset.module);closeSidebar();}));
   ["newNote","topNewNote","emptyNewNote"].forEach(idName=>$(idName).addEventListener("click",()=>{if(!readOnlyMode)openEditor();}));
@@ -696,7 +696,9 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   });
   $("deleteNote").addEventListener("click",deleteActive);
   $("searchInput").addEventListener("input",render);$("sortSelect").addEventListener("change",render);
-  $("mobileMenu").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
+  $("mobileMenu").addEventListener("click",()=>{ const opening=!$("sidebar").classList.contains("open"); if(opening){ $("sidebar").classList.add("open"); $("sidebarBackdrop").hidden=false; $("mobileMenu").setAttribute("aria-expanded","true"); $("mobileMenu").setAttribute("aria-label","بستن منو"); } else closeSidebar(); });
+  $("sidebarBackdrop").addEventListener("click",closeSidebar);
+  document.addEventListener("keydown",event=>{ if(event.key==="Escape" && $("sidebar").classList.contains("open")) closeSidebar(); });
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("editorBackdrop").hidden)closeEditor();if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="n"){e.preventDefault();openEditor();}});
   $("vaultSetupForm").addEventListener("submit",async e=>{if(readOnlyMode){e.preventDefault();return;}
     e.preventDefault();$("vaultError").hidden=true;
