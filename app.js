@@ -145,6 +145,12 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     $("editorBackdrop").hidden=true;
     document.body.classList.remove("editor-open");
     $("vaultGate").hidden=false;
+    unlockUsesRecovery=false;
+    $("vaultSecret").hidden=false;
+    $("vaultRecoverySecret").hidden=true;
+    $("vaultSecret").required=true;
+    $("vaultRecoverySecret").required=false;
+    $("toggleRecoveryUnlock").textContent="ورود با کلید بازیابی";
     $("vaultSetupForm").hidden=true;
     $("vaultUnlockForm").hidden=false;
     $("vaultGateTitle").textContent="باز کردن خزانه";
