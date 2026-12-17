@@ -113,9 +113,21 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
     const version=++renderVersion;
     const folderSelect=$("pswFolderSelect"),folderRows=$("pswFolderRows"),entryRows=$("pswEntryRows");
     const folders=[];
+    let migratedLegacyRecords=false;
     for(const folder of snapshot.folders.filter(x=>x.deletedAt===null)){
-      try{folders.push({record:folder,name:await decryptPasswordFolderName(managerKey,folder.syncId,folder.encryptedName)});}
-      catch{folders.push({record:folder,name:"نام پوشه قابل رمزگشایی نیست"});}
+      try{
+        folders.push({record:folder,name:await decryptPasswordFolderName(managerKey,folder.syncId,folder.encryptedName)});
+      }catch{
+        try{
+          // Older Web builds incorrectly used the parent vault key for field-level records.
+          const legacyName=await decryptPasswordFolderName(getVaultKey(),folder.syncId,folder.encryptedName);
+          folder.encryptedName=await encryptPasswordFolderName(managerKey,folder.syncId,legacyName);
+          folder.updatedAt=Date.now();migratedLegacyRecords=true;
+          folders.push({record:folder,name:legacyName});
+        }catch{
+          folders.push({record:folder,name:"نام پوشه قابل رمزگشایی نیست"});
+        }
+      }
     }
     const activeFolders=folders.sort((a,b)=>a.name.localeCompare(b.name));
     if(!activeFolders.some(x=>x.record.syncId===selectedFolderId))selectedFolderId=null;
@@ -150,8 +162,18 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
       (selectedFolderId===null?x.folderSyncId===null:x.folderSyncId===selectedFolderId));
     for(const record of records){
       let entry;
-      try{entry=await decryptPasswordEntry(managerKey,record.syncId,record.folderSyncId,record.encryptedPayload);}
-      catch{const errorRow=node("article",{className:"psw-entry-row"},"محتوای این حساب قابل رمزگشایی نیست.");entryRows.append(errorRow);continue;}
+      try{
+        entry=await decryptPasswordEntry(managerKey,record.syncId,record.folderSyncId,record.encryptedPayload);
+      }catch{
+        try{
+          // Migrate records created by older Web builds without changing their plaintext.
+          entry=await decryptPasswordEntry(getVaultKey(),record.syncId,record.folderSyncId,record.encryptedPayload);
+          record.encryptedPayload=await encryptPasswordEntry(managerKey,entry);
+          record.updatedAt=Date.now();migratedLegacyRecords=true;
+        }catch{
+          const errorRow=node("article",{className:"psw-entry-row"},"محتوای این حساب قابل رمزگشایی نیست.");entryRows.append(errorRow);continue;
+        }
+      }
       if(version!==renderVersion)return;
       const row=node("article",{className:"psw-entry-row"});
       const info=node("div",{className:"psw-entry-copy"});
@@ -178,6 +200,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
       });
       row.append(info,password,reveal,edit,remove);entryRows.append(row);
     }
+    if(migratedLegacyRecords)await persistLocalSnapshot();
   }
   async function addFolder(){
     const name=$("pswNewFolderName").value.trim();if(!name)return;
