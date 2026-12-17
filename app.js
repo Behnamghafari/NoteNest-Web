@@ -6,7 +6,8 @@ import * as SyncBatch from "./vault-sync-batch.js";
 import { selectValidSyncBatchFiles } from "./vault-sync-drive.js";
 import * as SessionVault from "./session-vault.js?v=session-vault-2";
 import * as VaultLocalStore from "./vault-local-store.js";
-import { noteFromSnapshot, noteToSnapshot, noteFromSyncPayload } from "./vault-snapshot-mapper.js";
+import { noteFromSnapshot, noteToSnapshot } from "./vault-snapshot-mapper.js";
+import { cloneNoteSyncState, applyRemoteNoteSyncChange } from "./vault-sync-state.js";
 import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
 import { replayRemoteBatches, selectPendingBatchFiles } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
@@ -37,13 +38,13 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     try { state.dark = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || "{}").dark === true; } catch { state.dark = false; }
     document.body.classList.toggle("dark", state.dark);
   }
-  function toSnapshot() {
+  function toSnapshot(sourceState = state) {
     return { schemaVersion: 1, exportedAt: Date.now(),
-      folders: state.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt, syncOverride:f.syncOverride ?? null })),
-      notes: state.notes.map(note => ({ ...noteToSnapshot(note), syncOverride: note.syncOverride ?? null })) };
+      folders: sourceState.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt, syncOverride:f.syncOverride ?? null })),
+      notes: sourceState.notes.map(note => ({ ...noteToSnapshot(note), syncOverride: note.syncOverride ?? null })) };
   }
-  function toSharedSyncProjection() {
-    const selected = selectSharedEntities(state.folders, state.notes);
+  function toSharedSyncProjection(sourceState = state) {
+    const selected = selectSharedEntities(sourceState.folders, sourceState.notes);
     const snapshot = {
       schemaVersion: 1,
       exportedAt: Date.now(),
@@ -67,12 +68,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       state.notes=notes.map(n=>({id:crypto.randomUUID(),title:String(n.title||""),content:String(n.content||""),folderId:ids.get(n.folderId)||null,favorite:n.favorite===true,createdAt:Number(n.createdAt)||Date.now(),updatedAt:Number(n.updatedAt)||Date.now()}));
     } catch { state.notes=[];state.folders=[]; }
   }
-  async function writeEncryptedVault() {
+  async function writeEncryptedVault(sourceState = state) {
     // Validate the shared projection before persisting local state; private records
     // remain in the browser snapshot but must never enter a Drive sync payload.
-    toSharedSyncProjection();
+    toSharedSyncProjection(sourceState);
     if(!vaultKey) throw new Error("خزانه هنوز باز نشده است.");
-    const bytes=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSnapshot());
+    const bytes=await VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,toSnapshot(sourceState));
     const encryptedDocument=new TextDecoder().decode(bytes);
     await storeLocalVaultDocument(encryptedDocument, driveAccountFingerprint || driveAccountBinding.getBoundFingerprint());
   }
@@ -180,6 +181,7 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
   async function openVaultWithKey(key) {
     const e = pendingSetup;
     let stage = "رمزگشایی Snapshot رمزگذاری‌شده";
+    let replayError = null;
     try {
       const snapshotBytes = new TextEncoder().encode(pendingSnapshotDocumentText || JSON.stringify(e));
       await applyBestAvailableSnapshot(e, snapshotBytes, key, driveSnapshotModifiedTime);
@@ -187,19 +189,24 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       passwordWrappedKey = e.passwordWrappedKey;
       recoveryWrappedKey = e.recoveryWrappedKey;
       stage = "خواندن و اعمال بسته‌های همگام‌سازی";
-      await applyRemoteBatches(key);
+      try {
+        await applyRemoteBatches(key);
+      } catch (error) {
+        // A bad or incomplete immutable batch must not make a valid vault
+        // snapshot inaccessible. Keep the last good state and let the user
+        // continue working locally while sync remains visibly blocked.
+        replayError = error;
+      }
       stage = "ذخیره نسخه رمزگذاری‌شده در مرورگر";
-      // Keep only an encrypted local snapshot so a page reload can restore the
-      // unlocked view even when Google OAuth needs to be renewed.
       await writeEncryptedVault();
-      await seedAcknowledgedNotesCheckpoint();
+      if (!replayError) await seedAcknowledgedNotesCheckpoint();
       await tasksController.load();
       if (driveSnapshotModifiedTime) {
         localStorage.setItem(DRIVE_SNAPSHOT_MODIFIED_KEY, driveSnapshotModifiedTime);
         if(driveAccountFingerprint) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,driveSnapshotModifiedTime);
       }
-      // Commit the candidate Google account only after cryptographic unlock and
-      // remote replay have both succeeded. Failed attempts never pin an account.
+      // The vault itself is cryptographically unlocked even when a remote
+      // batch needs repair; account binding is safe after the snapshot is saved.
       driveAccountBinding.commit();
       try {
         await SessionVault.storeSessionVaultKey(key, driveAccountFingerprint);
@@ -210,7 +217,12 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       $("vaultRecoverySecret").value = "";
       readOnlyMode = false;
       revealApp();
-      updateDriveAccountDisplay(null, "متصل · " + fa.format(state.notes.length) + " یادداشت");
+      if (replayError) {
+        updateDriveAccountDisplay(null, "خزانه باز است · همگام‌سازی متوقف شده؛ نسخهٔ ذخیره‌شده حفظ شد");
+      } else {
+        updateDriveAccountDisplay(null, "متصل · " + fa.format(state.notes.length) + " یادداشت");
+      }
+      return { replayError: replayError?.message || null };
     } catch (error) {
       key.fill(0);
       if (vaultKey === key) vaultKey = null;
@@ -889,45 +901,19 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
             updatedAt: folder.updatedAt, deviceId: "", changeId: ""
           });
         }
+
+        // All remote changes are staged against a detached copy. A malformed
+        // reference or failed encrypted write leaves the visible state intact.
+        const workingState = cloneNoteSyncState(state);
         return replayRemoteBatches({
           batches,
           store,
           baselineRevisions,
-          applyChange: async change => {
-            if (change.operation === "delete") {
-              if (change.entityType === "note") {
-                state.notes = state.notes.filter(note => note.id !== change.entitySyncId);
-              } else {
-                state.folders = state.folders.filter(folder => folder.id !== change.entitySyncId);
-                state.notes.forEach(note => { if (note.folderId === change.entitySyncId) note.folderId = null; });
-                state.folders.forEach(folder => { if (folder.parentSyncId === change.entitySyncId) folder.parentSyncId = null; });
-              }
-              return;
-            }
-
-            const payload = change.payload;
-            if (change.entityType === "note") {
-              const index = state.notes.findIndex(note => note.id === payload.syncId);
-              const item = noteFromSyncPayload(payload);
-              if (index < 0) state.notes.push(item); else state.notes[index] = item;
-            } else {
-              const index = state.folders.findIndex(folder => folder.id === payload.syncId);
-              const item = {
-                id: payload.syncId, name: payload.name, parentSyncId: payload.parentSyncId ?? null,
-                createdAt: payload.createdAt, updatedAt: payload.updatedAt, syncOverride: true
-              };
-              if (index < 0) state.folders.push(item); else state.folders[index] = item;
-            }
-          },
+          applyChange: async change => applyRemoteNoteSyncChange(workingState, change),
           persistState: async () => {
-            const folderIds = new Set(state.folders.map(folder => folder.id));
-            for (const note of state.notes) {
-              if (note.folderId != null && !folderIds.has(note.folderId)) note.folderId = null;
-            }
-            for (const folder of state.folders) {
-              if (folder.parentSyncId != null && !folderIds.has(folder.parentSyncId)) folder.parentSyncId = null;
-            }
-            await writeEncryptedVault();
+            await writeEncryptedVault(workingState);
+            state.folders = workingState.folders;
+            state.notes = workingState.notes;
           }
         });
       };
