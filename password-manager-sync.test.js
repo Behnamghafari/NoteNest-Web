@@ -54,7 +54,7 @@ test("Password Manager Drive sync merges remote data and uses optimistic modifie
   const driveStore={
     async ensurePasswordManagerFolder(token,id){assert.equal(id,"notenest-root");return "psw-folder";},
     async findPasswordManagerSnapshot(token,id){assert.equal(id,"psw-folder");return {id:"remote-file",name:"password-manager-v1.json",modifiedTime:"2026-12-13T10:00:00Z"};},
-    async downloadPasswordManagerSnapshot(token,id){assert.equal(id,"remote-file");return remoteBytes.slice();},
+    async downloadPasswordManagerSnapshot(token,id){assert.equal(id,"remote-file");return remoteBytes.slice().buffer},
     async uploadPasswordManagerSnapshot(token,id,bytes,expected){calls.push({id,expected,envelope:decodePasswordManagerEnvelope(bytes,metadata)});return {id:"remote-file",name:"password-manager-v1.json"};}
   };
   try{
@@ -80,7 +80,7 @@ test("Password Manager sync refuses a cloud snapshot with different key metadata
   const driveStore={
     async ensurePasswordManagerFolder(){return "psw-folder";},
     async findPasswordManagerSnapshot(){return {id:"remote",modifiedTime:"time"};},
-    async downloadPasswordManagerSnapshot(){return bytes.slice();},
+    async downloadPasswordManagerSnapshot(){return bytes.slice().buffer},
     async uploadPasswordManagerSnapshot(){uploaded=true;}
   };
   try{
