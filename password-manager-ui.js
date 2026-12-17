@@ -88,8 +88,7 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
       managerKey.fill(0);managerKey=null;snapshot=null;showLocked(error?.message||"بازکردن گاوصندوق ناموفق بود.");
       throw error;
     }
-    try{await sync();}
-    catch(error){$("pswStatus").textContent="گاوصندوق محلی باز است؛ همگام‌سازی انجام نشد: "+(error?.message||"خطا");}
+    $("pswStatus").textContent="گاوصندوق باز است · برای همگام‌سازی، دکمهٔ همگام‌سازی را بزن.";
   }
   async function sync(){
     if(!managerKey||!snapshot)throw new Error("ابتدا گاوصندوق را باز کن.");
@@ -200,8 +199,11 @@ export function createPasswordManagerController({root,getVaultKey,getFolderId,ge
     await persistLocalSnapshot();await render();
   }
   function lock(){
-    managerKey?.fill(0);managerKey=null;snapshot=null;selectedFolderId=null;renderVersion++;
-    $("pswMasterPassword").value="";showLocked();
+    managerKey?.fill(0);managerKey=null;snapshot=null;metadata=null;selectedFolderId=null;renderVersion++;
+    $("pswMasterPassword").value="";$("pswNewFolderName").value="";
+    $("pswFolderSelect").replaceChildren();$("pswFolderRows").replaceChildren();$("pswEntryRows").replaceChildren();
+    $("pswUnlockButton").disabled=true;$("pswLoadMetadataButton").disabled=false;
+    showLocked("برای حساب انتخاب‌شده، اطلاعات امنیتی را دریافت و رمز گاوصندوق همان حساب را وارد کن.");
   }
   $("pswLoadMetadataButton").addEventListener("click",()=>loadMetadata().catch(error=>window.alert(error.message||"دریافت اطلاعات گاوصندوق ناموفق بود.")));
   $("pswUnlockButton").addEventListener("click",()=>unlock().catch(error=>window.alert(error.message||"بازکردن گاوصندوق ناموفق بود.")));
