@@ -193,6 +193,14 @@ export async function openSyncStore({
       return { status: "applied", nextSequence: lastSequence + 1 };
     },
 
+    async listRevisionRecords() {
+      const tx = transaction([STORES.revisions]);
+      const done = transactionDone(tx);
+      const rows = await requestResult(tx.objectStore(STORES.revisions).getAll());
+      await done;
+      return rows;
+    },
+
     async getRevisionRecord(entityKey) {
       const tx = transaction([STORES.revisions]);
       const done = transactionDone(tx);
