@@ -198,3 +198,8 @@ body.editor-open{overflow:hidden}
 .folder-choose-button:disabled{opacity:.5}
 .editor-meta{gap:12px}
 @media(max-width:620px){.folder-picker-panel{padding:15px}.folder-picker-dialog{max-height:82dvh}.folder-picker-panel{max-height:82dvh}}
+
+
+/* Mobile navigation: tap outside the drawer to dismiss it. */
+.sidebar-backdrop{display:none}
+@media(max-width:620px){.sidebar-backdrop{position:fixed;inset:0;z-index:3;display:block;background:#10151066;backdrop-filter:blur(1px)}.sidebar-backdrop[hidden]{display:none}.sidebar{z-index:4}}
