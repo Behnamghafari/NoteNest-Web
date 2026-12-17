@@ -1165,7 +1165,6 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
         const modified=localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
         if(modified) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,modified);
       }
-      clearTimeout(saveTimer);
       readOnlyMode=true;
       tasksController?.clear();
       passwordManagerController?.lock();
