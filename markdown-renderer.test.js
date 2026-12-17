@@ -21,3 +21,25 @@ test("supports Markdown tables and task lists",()=>{
  assert.equal(b[0].type,"table");assert.deepEqual(b[0].alignments,["left","right"]);assert.equal(b[0].rows.length,1);
  assert.equal(b[1].items[0].checked,true);assert.equal(b[1].items[1].checked,false);
 });
+test("supports underline HTML and ++underline++",()=>{
+ const b=parseMarkdown("<u>آمین</u> و ++زیرخط++");
+ assert.equal(b[0].type,"paragraph");
+ assert.deepEqual(b[0].children.map(token=>token.type),["underline","text","underline"]);
+ assert.deepEqual(b[0].children[0].children,[{type:"text",text:"آمین"}]);
+});
+test("supports combined and nested bold, italic, underline and strikethrough",()=>{
+ const tokens=parseMarkdown("**پررنگ _مورب_** و <u>زیرخط **پررنگ**</u> و ~~حذف‌شده~~")[0].children;
+ assert.equal(tokens[0].type,"strong");
+ assert.deepEqual(tokens[0].children.map(token=>token.type),["text","em","text"]);
+ assert.equal(tokens[2].type,"underline");
+ assert.deepEqual(tokens[2].children.map(token=>token.type),["text","strong"]);
+ assert.equal(tokens[4].type,"del");
+});
+test("supports common HTML aliases for inline formatting",()=>{
+ const tokens=parseMarkdown("<b>bold</b> <i>italic</i> <s>deleted</s>")[0].children;
+ assert.deepEqual(tokens.map(token=>token.type),["strong","text","em","text","del"]);
+});
+test("keeps Persian and English text intact around inline formatting",()=>{
+ const text="متن فارسی و English در کنار هم۷ کلمه";
+ assert.deepEqual(parseMarkdown(text)[0].children,[{type:"text",text}]);
+});
