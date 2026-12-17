@@ -1235,13 +1235,34 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
     const button=$("changeDriveAccount");
     button.disabled=true;
     try {
-      await saveQueue;
-      if(driveAccountFingerprint) {
-        const encrypted=localStorage.getItem(VAULT_STORAGE_KEY);
-        if(encrypted) localStorage.setItem(ACCOUNT_VAULT_PREFIX+driveAccountFingerprint,encrypted);
-        const modified=localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
-        if(modified) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+driveAccountFingerprint,modified);
-      }
+      const previousFingerprint=driveAccountFingerprint || driveAccountBinding.getBoundFingerprint();
+      if(!previousFingerprint || !vaultKey) throw new Error("حساب یا خزانهٔ فعلی برای تغییر امن حساب آماده نیست.");
+
+      // Stop new polling and let an in-flight sync finish before disconnecting
+      // its token. Pending outbox changes remain in the old account namespace.
+      clearTimeout(automaticNotesSyncTimer);
+      automaticNotesSyncTimer=null;
+      automaticNotesSyncRequested=false;
+      if(automaticNotesSyncRunning) await automaticNotesSyncRunning;
+      clearTimeout(automaticNotesSyncTimer);
+      automaticNotesSyncTimer=null;
+      automaticNotesSyncRequested=false;
+
+      // saveQueue resolves false on persistence errors; never switch accounts
+      // after a failed save. Re-encrypt the latest committed in-memory snapshot
+      // under the old fingerprint before removing its active binding.
+      const queuedSaveResult=await saveQueue;
+      if(queuedSaveResult===false) throw new Error("آخرین ذخیرهٔ یادداشت‌ها ناموفق بود؛ حساب عوض نشد. ابتدا خطای ذخیره را برطرف و دوباره تلاش کن.");
+      await writeEncryptedVault();
+      const encrypted=await VaultLocalStore.getEncryptedVault(previousFingerprint);
+      if(!encrypted) throw new Error("نسخهٔ رمزگذاری‌شدهٔ حساب فعلی تأیید نشد؛ برای جلوگیری از گم‌شدن اطلاعات، تغییر حساب متوقف شد.");
+      localStorage.setItem(ACCOUNT_VAULT_PREFIX+previousFingerprint,encrypted);
+      const modified=localStorage.getItem(DRIVE_SNAPSHOT_MODIFIED_KEY);
+      if(modified) localStorage.setItem(ACCOUNT_MODIFIED_PREFIX+previousFingerprint,modified);
+
+      // Clear only the old account's device-unlock key. Account-scoped encrypted
+      // vaults, Tasks, Password Manager data and sync cursors are retained.
+      await SessionVault.clearSessionVaultKey(previousFingerprint);
       readOnlyMode=true;
       tasksController?.clear();
       passwordManagerController?.lock();
@@ -1250,7 +1271,6 @@ import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
       pendingSnapshotDocumentText=null; driveFiles=[]; driveFolderId=null;
       driveSnapshotModifiedTime=null; driveAccountFingerprint=null; activeDriveAccount=null;
       state.notes=[]; state.folders=[]; state.activeId=null; state.folderId=null; state.filter="all"; state.activeModule="notes";
-      await SessionVault.clearSessionVaultKey(driveAccountFingerprint || driveAccountBinding.getBoundFingerprint());
       GoogleDrive.disconnectGoogleDrive();
       driveAccountBinding.discard();
       localStorage.removeItem(DRIVE_ACCOUNT_KEY);
