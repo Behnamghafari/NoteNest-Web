@@ -60,7 +60,7 @@ export function applyRemoteNoteSyncChange(state, change) {
   }
 
   if (change.entityType === "note") {
-    const item = noteFromSyncPayload(payload);
+    const item = { ...noteFromSyncPayload(payload), driveSyncedAt: payload.updatedAt };
     const index = state.notes.findIndex(note => note.id === item.id);
     if (index < 0) state.notes.push(item);
     else state.notes[index] = item;

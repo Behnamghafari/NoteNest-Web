@@ -16,7 +16,7 @@ import { syncNamespaceForAccount as resolveSyncNamespace } from "./sync-namespac
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 import { buildSnapshotChanges } from "./vault-sync-diff.js";
 import { decideNotesSyncDirection } from "./vault-sync-guard.js";
-import { isNoteDriveSynced, markSharedNotesSynced } from "./note-sync-status.js?v=note-sync-status-1";
+import { isNoteDriveSynced, markSharedNotesSynced, markAcknowledgedNotesSynced } from "./note-sync-status.js?v=note-sync-status-1";
 import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
@@ -1012,6 +1012,9 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
         checkpoint=await store.getMetaValue("acknowledgedSnapshot");
         const previous=await VaultCrypto.decryptSnapshotDocument(checkpoint,vaultKey);
         const current=toSharedSyncProjection();
+        const acknowledgedNoteIds=[...new Set(buildSnapshotChanges(previous,current)
+          .filter(change=>change.entityType==="note"&&change.operation==="upsert")
+          .map(change=>change.entitySyncId))];
         const prepared=await prepareSnapshotOutboxBatches({
           store,deviceId,previousSnapshot:previous,currentSnapshot:current,vaultKey,
           encryptCheckpoint:snapshot=>VaultCrypto.encryptSnapshotDocument(vaultKey,passwordWrappedKey,recoveryWrappedKey,snapshot)
@@ -1022,15 +1025,16 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
         return {
           changes:prepared.changes||0,
           publishedBatches:firstPublished.length+secondPublished.length,
-          queuedBatches:prepared.batches?.length||0
+          queuedBatches:prepared.batches?.length||0,
+          acknowledgedNoteIds
         };
       } finally { store.close(); }
     });
   }
 
-  async function persistDriveAcknowledgedNoteStatus() {
+  async function persistDriveAcknowledgedNoteStatus(acknowledgedNoteIds) {
     const previousNotes=state.notes;
-    state.notes=markSharedNotesSynced(state.notes,state.folders);
+    state.notes=markAcknowledgedNotesSynced(state.notes,state.folders,acknowledgedNoteIds);
     try { await writeEncryptedVault(); }
     catch(error) { state.notes=previousNotes; throw error; }
   }
@@ -1241,7 +1245,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     }
     if (direction.action === "publish-local") {
       const published = await publishLocalNotesChanges();
-      await persistDriveAcknowledgedNoteStatus();
+      await persistDriveAcknowledgedNoteStatus(published.acknowledgedNoteIds);
       driveFiles = files;
       driveSnapshotModifiedTime = remoteModifiedTime;
       if (remoteModifiedTime) {
@@ -1288,7 +1292,6 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     // No local edits were pending before this pull, so the fully replayed
     // merged snapshot is now the safe acknowledged base for the next web edit.
     await saveAcknowledgedNotesCheckpoint();
-    await persistDriveAcknowledgedNoteStatus();
 
     finishStage("persistNotes");
     // Manual refresh is intentionally Notes-only for now.

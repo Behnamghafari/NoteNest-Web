@@ -43,6 +43,7 @@ test("remote replay changes an isolated copy without mutating visible Notes stat
     }
   });
   assert.equal(working.notes[0].title, "جدید");
+  assert.equal(working.notes[0].driveSyncedAt, 2);
   assert.equal(visible.notes[0].title, "قدیمی");
 });
 

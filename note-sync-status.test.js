@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isNoteDriveSynced, markSharedNotesSynced } from "./note-sync-status.js";
+import { isNoteDriveSynced, markSharedNotesSynced, markAcknowledgedNotesSynced } from "./note-sync-status.js";
 
 const folders = [
   { id: "shared-root", name: "Shared", parentSyncId: null, syncOverride: true },
@@ -25,4 +25,16 @@ test("only shared notes receive a Drive acknowledgement marker", () => {
   assert.equal(notes[0].driveSyncedAt, 10, "input snapshot is not mutated");
   assert.equal(isNoteDriveSynced(marked[0], folders), true);
   assert.equal(isNoteDriveSynced(marked[1], folders), false);
+});
+
+test("only note revisions in a successfully published batch are marked green", () => {
+  const notes = [
+    { id: "published", folderId: "shared-root", updatedAt: 31, driveSyncedAt: 10 },
+    { id: "older-pending", folderId: "shared-root", updatedAt: 32, driveSyncedAt: null },
+    { id: "private", folderId: "private-root", updatedAt: 33, driveSyncedAt: null }
+  ];
+  const marked = markAcknowledgedNotesSynced(notes, folders, ["published"]);
+  assert.equal(isNoteDriveSynced(marked[0], folders), true);
+  assert.equal(isNoteDriveSynced(marked[1], folders), false);
+  assert.equal(isNoteDriveSynced(marked[2], folders), false);
 });

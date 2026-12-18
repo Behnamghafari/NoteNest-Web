@@ -17,3 +17,15 @@ export function markSharedNotesSynced(notes, folders) {
     ? { ...note, driveSyncedAt: note.updatedAt }
     : note);
 }
+
+/** Mark only note upserts included in the successfully published outbox. */
+export function markAcknowledgedNotesSynced(notes, folders, acknowledgedNoteIds) {
+  if (!Array.isArray(notes) || !Array.isArray(folders) || !Array.isArray(acknowledgedNoteIds)) {
+    throw new TypeError("notes, folders and acknowledgedNoteIds must be arrays.");
+  }
+  const sharedIds = new Set(selectSharedEntities(folders, notes).notes.map(note => note.id));
+  const acknowledgedIds = new Set(acknowledgedNoteIds);
+  return notes.map(note => sharedIds.has(note.id) && acknowledgedIds.has(note.id) && Number.isSafeInteger(note.updatedAt)
+    ? { ...note, driveSyncedAt: note.updatedAt }
+    : note);
+}
