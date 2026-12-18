@@ -495,7 +495,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
   }
   function renderFolderOptions(selected="") {
     const select=$("noteFolder");select.replaceChildren();
-    const none=document.createElement("option");none.value="";none.textContent="بدون پوشه";select.append(none);
+    const none=document.createElement("option");none.value="";none.textContent="انتخاب پوشه";select.append(none);
     for(const {folder,depth} of buildFolderTree(state.folders)){const o=document.createElement("option");o.value=folder.id;o.textContent="　".repeat(depth)+folder.name;select.append(o);}
     select.value=selected||"";
   }
@@ -557,6 +557,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     $("editor-mode-switch").hidden=isViewingNote;
     $("saveNote").hidden=readOnlyMode||isViewingNote;
     setEditorMode(isViewingNote?"preview":"write");
+    updateSaveButtonState();
     $("saveState").textContent="ذخیره‌شده";updateWordCount();
     if(!isViewingNote)setTimeout(()=>$("noteTitle").focus(),30);
   }
@@ -567,6 +568,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     $("editNote").hidden=true;$("editor-mode-switch").hidden=false;
     $("chooseNoteFolder").hidden=false;$("chooseNoteFolder").disabled=false;
     setEditorMode("write");
+    updateSaveButtonState();
     $("noteTitle").focus();
   }
   function setEditorMode(mode) {
@@ -589,16 +591,16 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
   async function commitEditor() {
     if(readOnlyMode||isViewingNote||!editorDraft)return false;
     const title=$("noteTitle").value.trim();
+    const content=$("noteContent").value.trim();
     const folderId=$("noteFolder").value;
-    if(!title){showToast("برای ذخیره، عنوان یادداشت را وارد کن.");$("noteTitle").focus();return false;}
-    if(folderId && !state.folders.some(folder=>folder.id===folderId)){
-      showToast("پوشهٔ انتخاب‌شده معتبر نیست؛ دوباره انتخابش کن.");$("noteFolder").focus();return false;
+    if(!folderId || !state.folders.some(folder=>folder.id===folderId)){
+      showToast("ابتدا پوشهٔ یادداشت را انتخاب کن.");$("chooseNoteFolder").focus();return false;
     }
+    if(!title){showToast("عنوان یادداشت را وارد کن.");$("noteTitle").focus();return false;}
+    if(!content){showToast("متن یادداشت را وارد کن.");$("noteContent").focus();return false;}
     editorDraft.title=title;
     editorDraft.content=$("noteContent").value;
-    // Notes may live at the root of the notebook. The folder selector already
-    // exposes "بدون پوشه", so an empty folderId is a valid null parent.
-    editorDraft.folderId=folderId || null;
+    editorDraft.folderId=folderId;
     editorDraft.updatedAt=Date.now();
     const existingIndex=state.notes.findIndex(note=>note.id===editorDraft.id);
     const previousNote=existingIndex>=0?{...state.notes[existingIndex]}:null;
@@ -627,6 +629,14 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     $("editorFolderLabel").textContent=editorDraft.folderId?folderName(editorDraft.folderId):"هنوز انتخاب نشده";
     $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
     updateWordCount();
+    updateSaveButtonState();
+  }
+  function updateSaveButtonState(){
+    const folderId=$("noteFolder").value;
+    const folderSelected=Boolean(folderId)&&state.folders.some(folder=>folder.id===folderId);
+    const titleFilled=Boolean($("noteTitle").value.trim());
+    const contentFilled=Boolean($("noteContent").value.trim());
+    $("saveNote").disabled=readOnlyMode||isViewingNote||!folderSelected||!titleFilled||!contentFilled;
   }
   function updateWordCount(){const text=$("noteContent").value.trim();$("wordCount").textContent=fa.format(text?text.split(/\s+/u).length:0)+" کلمه";}
   function askDialog(title,message,placeholder="") {
@@ -708,7 +718,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
         showToast("یادداشت ذخیره شد.");
       }
     }catch(error){showToast("ذخیرهٔ یادداشت ناموفق بود: "+(error?.message||"خطای نامشخص"));}
-    finally{button.disabled=false;}
+    finally{updateSaveButtonState();}
   });
   $("editNote").addEventListener("click",beginEditingNote);
   $("editorBackdrop").addEventListener("click",e=>{if(e.target===$("editorBackdrop"))return;});
