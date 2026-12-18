@@ -293,3 +293,13 @@ body.editor-open{overflow:hidden}
 .note-date{display:block;unicode-bidi:plaintext}
 .note-timestamps{margin:-12px 0 18px;padding:0 2px}
 .note-timestamps[hidden]{display:none}
+
+/* Keep Persian note timestamps on one fixed-width-font line. */
+.note-dates,.note-timestamps{display:flex;align-items:center;gap:12px;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;overflow-y:hidden;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;scrollbar-width:none;}
+.note-dates::-webkit-scrollbar,.note-timestamps::-webkit-scrollbar{display:none}
+.note-date{display:inline-block;flex:0 0 auto;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;}
+.note-font-controls{display:flex;align-items:center;gap:6px;margin-inline-start:auto;}
+.note-font-controls button{width:36px;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--text);font:600 22px/1 ui-monospace,monospace;}
+.note-font-controls button:disabled{opacity:.35;cursor:not-allowed}
+.content-input,.markdown-preview{font-size:var(--note-content-font-size,14px)!important;}
+@media(max-width:620px){.note-dates,.note-timestamps{gap:8px;font-size:9px}.note-font-controls button{width:34px;height:34px}}

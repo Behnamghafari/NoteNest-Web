@@ -30,6 +30,8 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
   const LEGACY_STORAGE_KEY = "notenest.web.local.v1";
   const VAULT_STORAGE_KEY = "notenest.web.vault.v1";
   const PREFS_STORAGE_KEY = "notenest.web.prefs.v1";
+  const NOTE_FONT_SIZE_KEY = "notenest.web.note-font-size.v1";
+  let noteFontSize = 14;
   const DRIVE_ACCOUNT_INFO_KEY = "notenest.web.drive-account-info.v1";
   const DRIVE_SNAPSHOT_MODIFIED_KEY = "notenest.web.drive-snapshot-modified.v1";
   const APP_LOCK_PREFIX = "notenest.web.app-lock.account.";
@@ -45,6 +47,23 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
   function loadPreferences() {
     try { state.dark = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || "{}").dark === true; } catch { state.dark = false; }
     document.body.classList.toggle("dark", state.dark);
+    const savedFontSize = Number(localStorage.getItem(NOTE_FONT_SIZE_KEY));
+    noteFontSize = Number.isFinite(savedFontSize) && savedFontSize >= 12 && savedFontSize <= 28 ? savedFontSize : 14;
+    applyNoteFontSize();
+  }
+  function applyNoteFontSize() {
+    document.documentElement.style.setProperty("--note-content-font-size", `${noteFontSize}px`);
+    const sizeLabel = $("noteFontSizeValue");
+    if (sizeLabel) sizeLabel.textContent = "";
+    const decrease = $("decreaseNoteFont");
+    const increase = $("increaseNoteFont");
+    if (decrease) decrease.disabled = noteFontSize <= 12;
+    if (increase) increase.disabled = noteFontSize >= 28;
+  }
+  function changeNoteFontSize(delta) {
+    noteFontSize = Math.max(12, Math.min(28, noteFontSize + delta));
+    localStorage.setItem(NOTE_FONT_SIZE_KEY, String(noteFontSize));
+    applyNoteFontSize();
   }
   function toSnapshot(sourceState = state) {
     return { schemaVersion: 1, exportedAt: Date.now(),
@@ -745,6 +764,8 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     }
   });
   $("closeEditor").addEventListener("click",closeEditor);
+   $("decreaseNoteFont").addEventListener("click",()=>changeNoteFontSize(-2));
+   $("increaseNoteFont").addEventListener("click",()=>changeNoteFontSize(2));
   $("saveNote").addEventListener("click",async()=>{
     const button=$("saveNote");
     if(!validateEditorDraft())return;
