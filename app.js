@@ -9,7 +9,7 @@ import * as SessionVault from "./session-vault.js?v=session-vault-2";
 import * as VaultLocalStore from "./vault-local-store.js";
 import { noteFromSnapshot, noteToSnapshot } from "./vault-snapshot-mapper.js";
 import { cloneNoteSyncState, applyRemoteNoteSyncChange } from "./vault-sync-state.js";
-import { makeEntityRevisionKey, openSyncStore } from "./vault-sync-store.js";
+import { makeEntityRevisionKey, openSyncStore, syncDatabaseName } from "./vault-sync-store.js";
 import { auditSnapshotAgainstRevisions } from "./vault-sync-audit.js";
 import { replayRemoteBatches, selectPendingBatchFiles } from "./vault-sync-replay.js";
 import { selectSharedEntities } from "./sync-scope.js";
@@ -23,6 +23,7 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
 import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
 import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } from "./app-lock.js?v=app-lock-1";
+import { clearNoteNestLocalData, LOCAL_REBUILD_PENDING_KEY } from "./local-reset.js?v=local-reset-1";
 
 (() => {
   "use strict";
@@ -294,6 +295,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       readOnlyMode = false;
       revealApp();
       updateDriveAccountDisplay(null, "خزانه باز است · همگام‌سازی فقط با کلیک شما");
+      await completePendingRemoteRebuild();
       return { replayError: null };
     } catch (error) {
       key.fill(0);
@@ -329,6 +331,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       await tasksController.load();
       readOnlyMode = false;
       revealApp();
+      await completePendingRemoteRebuild();
       return true;
     } catch (error) {
       key.fill(0);
@@ -364,29 +367,49 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2800);
   }
 
-  async function clearAppCache(button) {
+  async function completePendingRemoteRebuild() {
+    if (localStorage.getItem(LOCAL_REBUILD_PENDING_KEY) !== "1") return;
+    try {
+      await refreshDriveData({ silent: true, quiet: true });
+      if (localStorage.getItem(LOCAL_REBUILD_PENDING_KEY) !== "1") {
+        showToast("دریافت کامل شد؛ یادداشت‌ها و سوابق همگام‌سازی از Google Drive بازسازی شدند.");
+      } else {
+        showToast("خزانه باز شد؛ برای تکمیل دریافت، دکمهٔ تازه‌سازی را بزن.");
+      }
+    } catch (error) {
+      showToast("خزانه باز شد، اما دریافت مجدد کامل نشد؛ پس از اتصال گوگل، تازه‌سازی را بزن. " +
+        (error?.message || ""));
+    }
+  }
+
+  async function clearAppCache() {
     const controls = [...document.querySelectorAll("[data-clear-app-cache]")];
     if (controls.some(control => control.dataset.busy === "true")) return;
+    if (!window.confirm(
+      "تمام داده‌های محلی NoteNest وب پاک می‌شود؛ از جمله نسخه‌های محلی یادداشت‌ها، تاریخچه و ایندکس همگام‌سازی، صف‌های محلی و نشست امن این دستگاه. پس از پاک‌سازی باید رمز خزانه را وارد کنی تا اطلاعات دوباره از Google Drive دریافت شود. هیچ فایلی از Google Drive حذف یا تغییر نمی‌کند. ادامه می‌دهی؟"
+    )) return;
     controls.forEach(control => { control.dataset.busy = "true"; control.disabled = true; });
     try {
-      if ("caches" in window) {
-        const cacheNames = await caches.keys();
-        await Promise.all(cacheNames
-          .filter(name => name.startsWith("notenest-web-"))
-          .map(name => caches.delete(name)));
-      }
-      // Keep the app's active service worker: it revalidates app assets
-      // from the network and repopulates only this app's cache after reload.
-      showToast("کش برنامه پاک شد؛ صفحه دوباره بارگذاری می‌شود.");
+      await saveQueue;
+      const fingerprint = driveAccountFingerprint || driveAccountBinding.getBoundFingerprint();
+      const namespaces = fingerprint
+        ? [syncNamespaceForAccount(fingerprint), "default"]
+        : ["default", "unbound"];
+      const result = await clearNoteNestLocalData({
+        additionalDatabaseNames: [...new Set(namespaces)].map(syncDatabaseName)
+      });
+      showToast("داده‌های محلی و تاریخچه پاک شد؛ پس از ورود رمز، اطلاعات از Google Drive دریافت می‌شود.");
       setTimeout(() => location.reload(), 500);
+      return result;
     } catch (error) {
       controls.forEach(control => { control.dataset.busy = "false"; control.disabled = false; });
-      showToast("پاک‌سازی کش برنامه ناموفق بود: " + (error?.message || "خطای نامشخص"));
+      showToast("پاک‌سازی کامل نشد: " + (error?.message || "خطای نامشخص") +
+        " اگر تب دیگری از NoteNest باز است، آن را ببند و دوباره تلاش کن.");
     }
   }
 
   document.querySelectorAll("[data-clear-app-cache]").forEach(button => {
-    button.addEventListener("click", () => clearAppCache(button));
+    button.addEventListener("click", () => clearAppCache());
   });
   function readSavedDriveAccount() {
     try {
@@ -1341,6 +1364,9 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     // No local edits were pending before this pull, so the fully replayed
     // merged snapshot is now the safe acknowledged base for the next web edit.
     await saveAcknowledgedNotesCheckpoint();
+    // A full local reset is complete only after the remote snapshot and all
+    // remote note batches have been replayed and the fresh checkpoint is saved.
+    localStorage.removeItem(LOCAL_REBUILD_PENDING_KEY);
 
     finishStage("persistNotes");
     // Manual refresh is intentionally Notes-only for now.

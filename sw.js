@@ -1,10 +1,11 @@
-const CACHE = "notenest-behnam-v37";
+const CACHE = "notenest-behnam-v38";
 const CACHE_PREFIX = "notenest-behnam-";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./local-reset.js",
   "./markdown-renderer.js",
   "./manifest.webmanifest",
   "./vault-crypto.js",
