@@ -42,7 +42,7 @@ export function parseMarkdown(source){
  return blocks;
 }
 const LANGUAGE_KEYWORDS = {
- javascript:"const let var function return if else for while do switch case break continue try catch finally throw new class extends super this import export from as async await yield typeof instanceof in of new delete void",
+ javascript:"const let var function return if else for while do switch case break continue try catch finally throw new class extends super this import export from as async await yield typeof instanceof in of delete void",
  typescript:"const let var function return if else for while do switch case break continue try catch finally throw new class extends super this import export from as async await yield typeof instanceof in of interface type enum implements public private protected readonly declare namespace",
  jsx:"const let var function return if else for while do switch case break continue try catch finally throw new class extends super this import export from as async await yield typeof instanceof in of",
  tsx:"const let var function return if else for while do switch case break continue try catch finally throw new class extends super this import export from as async await yield typeof instanceof in of interface type enum",
@@ -58,33 +58,33 @@ const LANGUAGE_KEYWORDS = {
 const LANGUAGE_ALIASES={js:"javascript",mjs:"javascript",cjs:"javascript",jsx:"jsx",ts:"typescript",tsx:"tsx",py:"python",kt:"kotlin",kts:"kotlin",java:"java",json:"json",css:"css",scss:"css",html:"html",xml:"html",sql:"sql",sh:"bash",bash:"bash",zsh:"bash"};
 export function tokenizeCode(source,language=""){
  const lang=LANGUAGE_ALIASES[String(language).toLowerCase()]||String(language).toLowerCase();
- const keywords=new Set((LANGUAGE_KEYWORDS[lang]||LANGUAGE_KEYWORDS.javascript).split(/\\s+/).filter(Boolean));
- const pattern=/(\\/\\*[\\s\\S]*?\\*\\/|\\/\\/[^\\n]*|#[^\\n]*|\`(?:\\\\.|[^\`])*\`|"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\\b\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?\\b|[A-Za-z_$][\\w$]*|===|!==|=>|==|!=|<=|>=|&&|\\|\\||\\?\\?|\\+\\+|--|[+*\\/%=<>!&|^~?:-]+|[{}()[\\].,;])/gi;
- const tokens=[];let last=0,match;
- while((match=pattern.exec(String(source)))){
-  if(match.index>last)tokens.push({type:"plain",text:String(source).slice(last,match.index)});
+ const keywords=new Set((LANGUAGE_KEYWORDS[lang]||LANGUAGE_KEYWORDS.javascript).split(/\s+/).filter(Boolean));
+ const pattern=/(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|\x60(?:\\.|[^\x60])*\x60|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b|[A-Za-z_$][\w$]*|===|!==|=>|==|!=|<=|>=|&&|\|\||\?\?|\+\+|--|[+*\/%=<>!&|^~?:-]+|[{}()[\].,;])/gi;
+ const tokens=[];let last=0,match;const text=String(source);
+ while((match=pattern.exec(text))){
+  if(match.index>last)tokens.push({type:"plain",text:text.slice(last,match.index)});
   const value=match[0];let type="operator";
   if(value.startsWith("//")||value.startsWith("/*")||(value.startsWith("#")&&["python","bash"].includes(lang)))type="comment";
-  else if(value[0]==='"'||value[0]==="'"||value[0]==="`")type="string";
-  else if(/^\\d/.test(value))type="number";
+  else if(value[0]==='"'||value[0]==="'"||value.charCodeAt(0)===96)type="string";
+  else if(/^\d/.test(value))type="number";
   else if(/^[A-Za-z_$]/.test(value)){
    if(["true","false","null","undefined","none","nil","self"].includes(value.toLowerCase()))type="literal";
    else if(keywords.has(value))type="keyword";
-   else if(/\\s*\\(/.test(String(source).slice(pattern.lastIndex)))type="function";
+   else if(/\s*\(/.test(text.slice(pattern.lastIndex)))type="function";
    else type="identifier";
   }
   tokens.push({type,text:value});last=pattern.lastIndex;
  }
- if(last<String(source).length)tokens.push({type:"plain",text:String(source).slice(last)});
+ if(last<text.length)tokens.push({type:"plain",text:text.slice(last)});
  return tokens;
 }
 function appendHighlightedCode(codeElement,source,language){
  const lines=[document.createElement("span")];lines[0].className="markdown-code-line";
  for(const token of tokenizeCode(source,language)){
-  const parts=token.text.split("\\n");
+  const parts=token.text.split("\n");
   parts.forEach((part,index)=>{
    if(part){if(token.type==="plain")lines[lines.length-1].append(document.createTextNode(part));else{const span=document.createElement("span");span.className="syntax-"+token.type;span.textContent=part;lines[lines.length-1].append(span);}}
-   if(index<parts.length-1){codeElement.append(lines[lines.length-1],document.createTextNode("\\n"));const line=document.createElement("span");line.className="markdown-code-line";lines.push(line);}
+   if(index<parts.length-1){codeElement.append(lines[lines.length-1],document.createTextNode("\n"));const line=document.createElement("span");line.className="markdown-code-line";lines.push(line);}
   });
  }
  codeElement.append(lines[lines.length-1]);

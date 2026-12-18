@@ -44,9 +44,6 @@ test("keeps Persian and English text intact around inline formatting",()=>{
  assert.deepEqual(parseMarkdown(text)[0].children,[{type:"text",text}]);
 });
 
-test("tokenizes JavaScript with distinct syntax categories",()=>{
- const {tokenizeCode}=awaitlessTokenize;
-});
 
 test("highlights JavaScript keywords, strings, numbers, comments and functions",()=>{
  const tokens=tokenizeCode('const answer = greet("hello", 42); // note',"js");
