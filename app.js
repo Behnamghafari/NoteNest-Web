@@ -1443,6 +1443,14 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     }
   });
 
+ $("driveDetailsToggle").addEventListener("click", () => {
+    const details = $("driveSyncDetails");
+    const expanded = $("driveDetailsToggle").getAttribute("aria-expanded") === "true";
+    details.hidden = expanded;
+    $("driveDetailsToggle").setAttribute("aria-expanded", String(!expanded));
+    $("driveDetailsToggle").setAttribute("aria-label", expanded ? "نمایش جزئیات همگام‌سازی" : "بستن جزئیات همگام‌سازی");
+  });
+
  $("refreshDrive").addEventListener("click", async () => {
     const button = $("refreshDrive");
     button.disabled = true;
