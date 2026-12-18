@@ -746,6 +746,10 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
           if(bound&&bound!==authResult.account.accountFingerprint){
             throw new Error("حساب گوگل با حساب این خزانه یکسان نیست؛ یادداشت فقط در وب باقی ماند.");
           }
+          const noteSharedBeforeSync=selectSharedEntities(state.folders,state.notes).notes.some(note=>note.id===noteId);
+          if(!noteSharedBeforeSync){
+            throw new Error("پوشهٔ انتخاب‌شده در محدودهٔ همگام‌سازی Drive نیست؛ یادداشت فقط در وب باقی ماند.");
+          }
           await refreshDriveData({silent:true,quiet:true});
         }catch(error){syncError=error;}
         const savedNote=state.notes.find(note=>note.id===noteId);
