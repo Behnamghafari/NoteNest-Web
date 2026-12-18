@@ -17,7 +17,8 @@ export function noteFromSnapshot(record) {
     lockHash: record.lockHash ?? null,
     lockIterations: record.lockIterations ?? DEFAULT_LOCK_ITERATIONS,
     fontSize: record.fontSize ?? null,
-    syncOverride: Object.prototype.hasOwnProperty.call(record, "syncOverride") ? record.syncOverride : true
+    syncOverride: Object.prototype.hasOwnProperty.call(record, "syncOverride") ? record.syncOverride : true,
+    driveSyncedAt: Number.isSafeInteger(record.driveSyncedAt) ? record.driveSyncedAt : null
   };
 }
 

@@ -16,6 +16,7 @@ import { syncNamespaceForAccount as resolveSyncNamespace } from "./sync-namespac
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 import { buildSnapshotChanges } from "./vault-sync-diff.js";
 import { decideNotesSyncDirection } from "./vault-sync-guard.js";
+import { isNoteDriveSynced, markSharedNotesSynced } from "./note-sync-status.js?v=note-sync-status-1";
 import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
@@ -47,7 +48,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
   function toSnapshot(sourceState = state) {
     return { schemaVersion: 1, exportedAt: Date.now(),
       folders: sourceState.folders.map(f => ({ syncId:f.id, name:f.name, parentSyncId:f.parentSyncId ?? null, createdAt:f.createdAt, updatedAt:f.updatedAt, syncOverride:f.syncOverride ?? null })),
-      notes: sourceState.notes.map(note => ({ ...noteToSnapshot(note), syncOverride: note.syncOverride ?? null })) };
+      notes: sourceState.notes.map(note => ({ ...noteToSnapshot(note), driveSyncedAt: note.driveSyncedAt ?? null, syncOverride: note.syncOverride ?? null })) };
   }
   function toSharedSyncProjection(sourceState = state) {
     const selected = selectSharedEntities(sourceState.folders, sourceState.notes);
@@ -234,6 +235,9 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       }
     }
     applySnapshot(selectedSnapshot);
+    if (selectedSnapshot === remoteSnapshot) {
+      state.notes = markSharedNotesSynced(state.notes, state.folders);
+    }
     return selectedSnapshot;
   }
 
@@ -454,12 +458,19 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     $("emptyState").hidden = state.activeModule !== "notes" || notes.length > 0;
     notes.forEach(note => {
       const card=document.createElement("article");card.className="note-card";card.tabIndex=0;card.setAttribute("role","button");card.setAttribute("aria-label","مشاهدهٔ "+(note.title||"یادداشت بدون عنوان"));
+      const titleRow=document.createElement("div");titleRow.className="note-title-row";
+      const synced=isNoteDriveSynced(note,state.folders);
+      const statusDot=document.createElement("span");statusDot.className="note-sync-dot"+(synced?" is-synced":"");
+      statusDot.setAttribute("role","img");
+      statusDot.setAttribute("aria-label",synced?"ذخیره‌شده در وب و Google Drive":"فقط در وب یا منتظر تأیید Google Drive");
+      statusDot.title=synced?"ذخیره‌شده در وب و Google Drive":"فقط در وب یا منتظر تأیید Google Drive";
       const title=document.createElement("h3");title.textContent=note.title||"بدون عنوان";
+      titleRow.append(statusDot,title);
       const preview=document.createElement("p");preview.className="note-preview";preview.textContent=note.content||"یادداشتی بدون متن";
       const footer=document.createElement("footer");const folder=document.createElement("span");folder.className="note-folder";folder.textContent=folderName(note.folderId);
       const date=document.createElement("time");date.textContent=dateLabel(note.updatedAt);
       const fav=document.createElement("span");fav.textContent=note.favorite?"★":"";
-      footer.append(folder,date,fav);card.append(title,preview,footer);
+      footer.append(folder,date,fav);card.append(titleRow,preview,footer);
       card.addEventListener("click",()=>openEditor(note.id));card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openEditor(note.id);}});
       $("notesGrid").append(card);
     });
@@ -588,7 +599,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     render();
     return true;
   }
-  async function commitEditor() {
+  function validateEditorDraft() {
     if(readOnlyMode||isViewingNote||!editorDraft)return false;
     const title=$("noteTitle").value.trim();
     const content=$("noteContent").value.trim();
@@ -598,10 +609,16 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     }
     if(!title){showToast("عنوان یادداشت را وارد کن.");$("noteTitle").focus();return false;}
     if(!content){showToast("متن یادداشت را وارد کن.");$("noteContent").focus();return false;}
+    return true;
+  }
+  async function commitEditor() {
+    if(!validateEditorDraft())return false;
+    const title=$("noteTitle").value.trim();
+    const folderId=$("noteFolder").value;
     editorDraft.title=title;
     editorDraft.content=$("noteContent").value;
     editorDraft.folderId=folderId;
-    editorDraft.updatedAt=Date.now();
+    editorDraft.updatedAt=Math.max(Date.now(),Number(editorDraft.updatedAt||0)+1);
     const existingIndex=state.notes.findIndex(note=>note.id===editorDraft.id);
     const previousNote=existingIndex>=0?{...state.notes[existingIndex]}:null;
     if(existingIndex<0)state.notes.unshift({...editorDraft});
@@ -709,13 +726,40 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
   $("closeEditor").addEventListener("click",closeEditor);
   $("saveNote").addEventListener("click",async()=>{
     const button=$("saveNote");
+    if(!validateEditorDraft())return;
     button.disabled=true;
+    // Start OAuth while the click still has browser user activation. The local
+    // encrypted draft is committed first as a recovery point; green is shown
+    // only after Drive confirms the matching shared revision.
+    const authResultPromise=GoogleDrive.connectGoogleDrive(
+      GOOGLE_CLIENT_ID,GOOGLE_DRIVE_SCOPES,{prompt:"",reuseSession:true,allowInteractive:true}
+    ).then(account=>({account}),error=>({error}));
     try{
       if(await commitEditor()){
+        const noteId=editorDraft.id;
+        $("saveState").textContent="در حال تأیید در Google Drive…";
+        let syncError=null;
+        try{
+          const authResult=await authResultPromise;
+          if(authResult.error)throw authResult.error;
+          const bound=driveAccountBinding.getBoundFingerprint();
+          if(bound&&bound!==authResult.account.accountFingerprint){
+            throw new Error("حساب گوگل با حساب این خزانه یکسان نیست؛ یادداشت فقط در وب باقی ماند.");
+          }
+          await refreshDriveData({silent:true,quiet:true});
+        }catch(error){syncError=error;}
+        const savedNote=state.notes.find(note=>note.id===noteId);
+        const synced=Boolean(savedNote&&isNoteDriveSynced(savedNote,state.folders));
         $("editorBackdrop").hidden=true;document.body.classList.remove("editor-open");
         state.activeId=null;editorDraft=null;editorIsNew=false;isViewingNote=false;
         setHeading();render();
-        showToast("یادداشت ذخیره شد.");
+        if(synced)showToast("یادداشت در وب و Google Drive ذخیره شد.");
+        else{
+          setDriveSyncStatus("یادداشت در وب ذخیره شد · تأیید Drive در انتظار است");
+          showToast("یادداشت روی وب ذخیره شد؛ Drive هنوز تأیید نکرده است."+(syncError?.message?" "+syncError.message:""));
+        }
+      }else{
+        await authResultPromise;
       }
     }catch(error){showToast("ذخیرهٔ یادداشت ناموفق بود: "+(error?.message||"خطای نامشخص"));}
     finally{updateSaveButtonState();}
@@ -984,6 +1028,13 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     });
   }
 
+  async function persistDriveAcknowledgedNoteStatus() {
+    const previousNotes=state.notes;
+    state.notes=markSharedNotesSynced(state.notes,state.folders);
+    try { await writeEncryptedVault(); }
+    catch(error) { state.notes=previousNotes; throw error; }
+  }
+
   async function saveAcknowledgedNotesCheckpoint() {
     if(!driveAccountFingerprint || !vaultKey) throw new Error("حساب و خزانه برای ثبت نقطه همگام‌سازی آماده نیستند.");
     const store=await openSyncStore({namespace:syncNamespaceForAccount(driveAccountFingerprint)});
@@ -1190,6 +1241,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     }
     if (direction.action === "publish-local") {
       const published = await publishLocalNotesChanges();
+      await persistDriveAcknowledgedNoteStatus();
       driveFiles = files;
       driveSnapshotModifiedTime = remoteModifiedTime;
       if (remoteModifiedTime) {
@@ -1236,6 +1288,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     // No local edits were pending before this pull, so the fully replayed
     // merged snapshot is now the safe acknowledged base for the next web edit.
     await saveAcknowledgedNotesCheckpoint();
+    await persistDriveAcknowledgedNoteStatus();
 
     finishStage("persistNotes");
     // Manual refresh is intentionally Notes-only for now.

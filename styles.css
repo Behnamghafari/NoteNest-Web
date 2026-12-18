@@ -280,3 +280,9 @@ body.editor-open{overflow:hidden}
   .drive-refresh{padding:8px 9px;font-size:10px}
   .drive-details-toggle{width:32px;height:34px;flex:0 0 32px}
 }
+
+/* Per-note Drive acknowledgement: red is local-only/pending, green is confirmed in Drive. */
+.note-title-row{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;min-width:0}
+.note-title-row h3{flex:1;min-width:0;margin:0!important}
+.note-sync-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#df5555;margin-top:6px;box-shadow:0 0 0 3px #df55551a}
+.note-sync-dot.is-synced{background:#45a768;box-shadow:0 0 0 3px #45a7681a}
