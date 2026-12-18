@@ -46,6 +46,8 @@ test("clears every NoteNest IndexedDB, local history, sessions and app caches wh
   });
   const sessionStorage = makeStorage({
     "notenest.web.session-id.v1": "old-session",
+    "notenest.web.drive-token.v1": "{\\"accessToken\\":\\"valid-oauth-token\\",\\"expiresAt\\":9999999999999}",
+    "notenest.web.drive-scope-upgrade-required.v1": "true",
     "other-app.session": "keep"
   });
   const indexedDB = makeIndexedDB([
@@ -83,6 +85,8 @@ test("clears every NoteNest IndexedDB, local history, sessions and app caches wh
   assert.equal(localStorage.getItem("notenest.web.local.v1"), null);
   assert.equal(localStorage.getItem(LOCAL_REBUILD_PENDING_KEY), "1");
   assert.equal(sessionStorage.getItem("notenest.web.session-id.v1"), null);
+  assert.equal(sessionStorage.getItem("notenest.web.drive-token.v1"), "{\\"accessToken\\":\\"valid-oauth-token\\",\\"expiresAt\\":9999999999999}");
+  assert.equal(sessionStorage.getItem("notenest.web.drive-scope-upgrade-required.v1"), "true");
   assert.equal(sessionStorage.getItem("other-app.session"), "keep");
   assert.deepEqual(cacheNames, ["another-app-cache"]);
   assert.equal(result.deletedDatabases, 4);
