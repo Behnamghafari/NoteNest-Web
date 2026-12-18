@@ -709,7 +709,7 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       pendingFolderParentId=null;
       if(state.folders.some(f=>f.name.trim()===name&&(f.parentSyncId??null)===parentSyncId)){showToast("پوشه‌ای با این نام در این مسیر وجود دارد.");return;}
       const now=Date.now(),folderId=id();
-      state.folders.push({id:folderId,name,parentSyncId,createdAt:now,updatedAt:now,syncOverride:null});
+      state.folders.push({id:folderId,name,parentSyncId,createdAt:now,updatedAt:now,syncOverride:parentSyncId?null:true});
       if(parentSyncId)expandedFolderIds.add(parentSyncId);
       const saved=await persist();
       if(!saved){
@@ -749,7 +749,9 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
           await refreshDriveData({silent:true,quiet:true});
         }catch(error){syncError=error;}
         const savedNote=state.notes.find(note=>note.id===noteId);
-        const synced=Boolean(savedNote&&isNoteDriveSynced(savedNote,state.folders));
+        const isShared=selectSharedEntities(state.folders,state.notes).notes.some(note=>note.id===noteId);
+        if(!isShared&&!syncError)syncError=new Error("پوشهٔ انتخاب‌شده در محدودهٔ همگام‌سازی Drive نیست؛ یادداشت فقط در وب باقی ماند.");
+        const synced=Boolean(isShared&&savedNote&&isNoteDriveSynced(savedNote,state.folders));
         $("editorBackdrop").hidden=true;document.body.classList.remove("editor-open");
         state.activeId=null;editorDraft=null;editorIsNew=false;isViewingNote=false;
         setHeading();render();
@@ -777,13 +779,16 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     if(isViewingNote){
       const note=state.notes.find(item=>item.id===state.activeId);if(!note)return;
       const previousFavorite=note.favorite;
+      const previousUpdatedAt=note.updatedAt;
       const button=$("favoriteNote");
       button.disabled=true;
       note.favorite=!note.favorite;
+      note.updatedAt=Math.max(Date.now(),Number(note.updatedAt||0)+1);
       button.textContent=note.favorite?"★":"☆";
       const saved=await persist();
       if(!saved){
         note.favorite=previousFavorite;
+        note.updatedAt=previousUpdatedAt;
         button.textContent=note.favorite?"★":"☆";
         render();
         showToast("تغییر علاقه‌مندی ذخیره نشد؛ وضعیت قبلی حفظ شد.");
