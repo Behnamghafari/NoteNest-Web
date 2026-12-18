@@ -4,6 +4,11 @@ const APP_STORAGE_PREFIX = "notenest.web.";
 const LOCAL_VAULT_DATABASE = "notenest.web.local-vault.v1";
 const SESSION_DATABASE = "notenest-session-v1";
 const SYNC_DATABASE_PREFIX = "notenest.web.sync.v1.";
+const PRESERVED_SESSION_KEYS = new Set([
+  // Keep the live OAuth access token so cache cleanup does not disconnect Drive.
+  "notenest.web.drive-token.v1",
+  "notenest.web.drive-scope-upgrade-required.v1"
+]);
 const PRESERVED_LOCAL_KEYS = new Set([
   "notenest.web.drive-account.v1",
   "notenest.web.drive-account-info.v1",
@@ -32,8 +37,8 @@ function deleteDatabase(indexedDBImpl, name) {
 
 /**
  * Removes NoteNest's browser-local data only. Remote Google Drive files are
- * never touched. Account binding and display preferences survive so the next
- * page load can fetch the same account's encrypted vault from Drive.
+ * never touched. Account binding, the active OAuth session token, and display
+ * preferences survive so the same Google account remains connected.
  */
 export async function clearNoteNestLocalData({
   indexedDBImpl = globalThis.indexedDB,
@@ -89,7 +94,7 @@ export async function clearNoteNestLocalData({
     const sessionKeys = [];
     for (let index = 0; index < sessionStorageImpl.length; index++) {
       const key = sessionStorageImpl.key(index);
-      if (key && key.startsWith(APP_STORAGE_PREFIX)) sessionKeys.push(key);
+      if (key && key.startsWith(APP_STORAGE_PREFIX) && !PRESERVED_SESSION_KEYS.has(key)) sessionKeys.push(key);
     }
     sessionKeys.forEach(key => sessionStorageImpl.removeItem(key));
   }
