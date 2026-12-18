@@ -35,7 +35,8 @@ test("incremental sync note payload keeps lock metadata and font size", () => {
     lockHash: androidNote.lockHash,
     lockIterations: 600000,
     fontSize: 19,
-    syncOverride: true
+    syncOverride: true,
+    driveSyncedAt: null
   });
 });
 

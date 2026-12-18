@@ -764,8 +764,6 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
           setDriveSyncStatus("یادداشت در وب ذخیره شد · تأیید Drive در انتظار است");
           showToast("یادداشت روی وب ذخیره شد؛ Drive هنوز تأیید نکرده است."+(syncError?.message?" "+syncError.message:""));
         }
-      }else{
-        await authResultPromise;
       }
     }catch(error){showToast("ذخیرهٔ یادداشت ناموفق بود: "+(error?.message||"خطای نامشخص"));}
     finally{updateSaveButtonState();}
