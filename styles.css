@@ -329,3 +329,10 @@ body.editor-open{overflow:hidden}
 .note-heading-sticky .title-input{display:block;margin:0 0 8px;padding:2px 0;background:var(--surface)}
 .note-heading-sticky .note-timestamps{margin:0;padding:0 2px 2px;background:var(--surface)}
 @media(max-width:620px){.note-heading-sticky{padding-top:6px;padding-bottom:10px}.note-heading-sticky .title-input{font-size:22px}}
+
+
+/* Only the title remains pinned; folder and timestamps scroll out of view. */
+.note-heading-sticky .title-input{text-align:right;direction:rtl;margin:0;padding:2px 0 8px}
+.note-heading-sticky{padding-bottom:6px;margin-bottom:8px}
+.note-heading-sticky .note-timestamps{display:none}
+.editor-body>.note-timestamps{margin:0 0 18px;padding:0 2px}
