@@ -303,3 +303,21 @@ body.editor-open{overflow:hidden}
 .note-font-controls button:disabled{opacity:.35;cursor:not-allowed}
 .content-input,.markdown-preview{font-size:var(--note-content-font-size,14px)!important;}
 @media(max-width:620px){.note-dates,.note-timestamps{gap:8px;font-size:9px}.note-font-controls button{width:34px;height:34px}}
+
+/* VS Code inspired fenced-code window: traffic lights stay at top-left. */
+.markdown-code-block{background:#1e1e1e;border:1px solid #343a43;border-radius:12px;box-shadow:0 5px 18px #00000018;overflow:hidden;color:#d4d4d4}
+.markdown-code-header{display:flex;align-items:center;justify-content:space-between;min-height:42px;padding:7px 11px;background:#252526;border-bottom:1px solid #373737}
+.markdown-code-dots{display:flex;align-items:center;gap:7px;flex:0 0 auto}
+.markdown-code-dot{display:block;width:11px;height:11px;border-radius:50%;box-shadow:inset 0 0 0 1px #00000018}
+.markdown-code-dot.dot-red{background:#ff5f57}.markdown-code-dot.dot-yellow{background:#febc2e}.markdown-code-dot.dot-green{background:#28c840}
+.markdown-code-meta{display:flex;align-items:center;gap:12px;margin-left:auto}
+.markdown-code-language{color:#a6a6a6;font:11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;text-transform:lowercase}
+.markdown-code-copy{border:1px solid #505050;border-radius:7px;background:#333;color:#e5e5e5;padding:5px 10px;font:11px Tahoma,sans-serif}
+.markdown-code-copy:hover{background:#414141}
+.markdown-code-block pre{margin:0;padding:13px 0;overflow:auto;white-space:pre;tab-size:2;background:#1e1e1e}
+.markdown-code-block pre code{display:block;min-width:max-content;padding:0 16px;color:#d4d4d4;font:12px/1.8 ui-monospace,SFMono-Regular,Consolas,monospace}
+.markdown-code-line{display:inline-block;min-height:1.8em;min-width:100%;counter-increment:code-line}
+.markdown-code-block pre code{counter-reset:code-line}
+.markdown-code-line::before{content:counter(code-line);display:inline-block;width:3em;margin-right:1.3em;color:#858585;text-align:right;user-select:none}
+.syntax-keyword{color:#c586c0}.syntax-string{color:#ce9178}.syntax-number,.syntax-literal{color:#b5cea8}.syntax-comment{color:#6a9955}.syntax-function{color:#dcdcaa}.syntax-identifier{color:#9cdcfe}.syntax-operator{color:#d4d4d4}
+@media(max-width:620px){.markdown-code-block pre code{font-size:11px;padding-inline:12px}.markdown-code-line::before{width:2.4em;margin-right:1em}.markdown-code-dot{width:10px;height:10px}}

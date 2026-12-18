@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseMarkdown} from "./markdown-renderer.js";
+import {parseMarkdown,tokenizeCode} from "./markdown-renderer.js";
 test("parses Markdown headings, emphasis, links, lists and fenced code",()=>{
  const b=parseMarkdown("# عنوان\n\n**متن مهم** و `inline` و [پیوند](https://example.com)\n\n- اول\n- دوم\n\n```js\nconst x = 1;\nconsole.log(x);\n```");
  assert.equal(b[0].type,"heading");
@@ -42,4 +42,23 @@ test("supports common HTML aliases for inline formatting",()=>{
 test("keeps Persian and English text intact around inline formatting",()=>{
  const text="متن فارسی و English در کنار هم۷ کلمه";
  assert.deepEqual(parseMarkdown(text)[0].children,[{type:"text",text}]);
+});
+
+test("tokenizes JavaScript with distinct syntax categories",()=>{
+ const {tokenizeCode}=awaitlessTokenize;
+});
+
+test("highlights JavaScript keywords, strings, numbers, comments and functions",()=>{
+ const tokens=tokenizeCode('const answer = greet("hello", 42); // note',"js");
+ assert.ok(tokens.some(token=>token.type==="keyword"&&token.text==="const"));
+ assert.ok(tokens.some(token=>token.type==="string"&&token.text==='"hello"'));
+ assert.ok(tokens.some(token=>token.type==="number"&&token.text==="42"));
+ assert.ok(tokens.some(token=>token.type==="function"&&token.text==="greet"));
+ assert.ok(tokens.some(token=>token.type==="comment"&&token.text.startsWith("//")));
+});
+test("keeps all source characters and whitespace unchanged during tokenization",()=>{
+ for(const language of ["js","py","kt","json","html","css","sql","bash"]){
+  const source="  const value = \"A\nB\";\n\t// preserve";
+  assert.equal(tokenizeCode(source,language).map(token=>token.text).join(""),source);
+ }
 });
