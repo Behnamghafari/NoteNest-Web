@@ -1,5 +1,6 @@
 import * as VaultCrypto from "./vault-crypto.js";
 import { createDriveAccountBinding } from "./drive-account-binding.js";
+import { formatPersianDateTime } from "./persian-date.js?v=persian-date-1";
 import { GOOGLE_CLIENT_ID, GOOGLE_DRIVE_SCOPES } from "./drive-config.js";
 import * as GoogleDrive from "./google-drive-module.js?v=google-retry-3";
 import * as SyncBatch from "./vault-sync-batch.js";
@@ -330,9 +331,13 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     return openVaultWithKey(key);
   }
   function id() { return crypto.randomUUID(); }
-  function dateLabel(ts) {
-    try { return new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(new Date(ts)); }
-    catch { return ""; }
+  function createNoteTimestamp(label, timestamp) {
+    const time=document.createElement("time");
+    time.className="note-date";
+    const date=new Date(Number(timestamp));
+    if(Number.isFinite(date.getTime()))time.dateTime=date.toISOString();
+    time.textContent=label+": "+formatPersianDateTime(timestamp);
+    return time;
   }
   function showToast(message) {
     $("toast").textContent = message; $("toast").classList.add("show");
@@ -467,10 +472,14 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       const title=document.createElement("h3");title.textContent=note.title||"بدون عنوان";
       titleRow.append(statusDot,title);
       const preview=document.createElement("p");preview.className="note-preview";preview.textContent=note.content||"یادداشتی بدون متن";
+      const noteDates=document.createElement("div");noteDates.className="note-dates";
+      noteDates.append(
+        createNoteTimestamp("ایجاد",note.createdAt),
+        createNoteTimestamp("ویرایش",note.updatedAt)
+      );
       const footer=document.createElement("footer");const folder=document.createElement("span");folder.className="note-folder";folder.textContent=folderName(note.folderId);
-      const date=document.createElement("time");date.textContent=dateLabel(note.updatedAt);
       const fav=document.createElement("span");fav.textContent=note.favorite?"★":"";
-      footer.append(folder,date,fav);card.append(titleRow,preview,footer);
+      footer.append(folder,fav);card.append(titleRow,preview,noteDates,footer);
       card.addEventListener("click",()=>openEditor(note.id));card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openEditor(note.id);}});
       $("notesGrid").append(card);
     });
@@ -560,6 +569,17 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
     renderFolderOptions(editorDraft.folderId);$("favoriteNote").textContent=editorDraft.favorite?"★":"☆";
     $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
     $("editorFolderLabel").textContent=editorDraft.folderId?folderName(editorDraft.folderId):"هنوز انتخاب نشده";
+    const timestamps=$("noteTimestamps");
+    timestamps.replaceChildren();
+    if(!editorIsNew){
+      timestamps.append(
+        createNoteTimestamp("تاریخ ایجاد",editorDraft.createdAt),
+        createNoteTimestamp("آخرین ویرایش",editorDraft.updatedAt)
+      );
+      timestamps.hidden=false;
+    }else{
+      timestamps.hidden=true;
+    }
     $("chooseNoteFolder").hidden=readOnlyMode||isViewingNote;
     $("chooseNoteFolder").disabled=readOnlyMode||isViewingNote;
     $("editorBackdrop").hidden=false;

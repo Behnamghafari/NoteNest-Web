@@ -286,3 +286,10 @@ body.editor-open{overflow:hidden}
 .note-title-row h3{flex:1;min-width:0;margin:0!important}
 .note-sync-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#df5555;margin-top:6px;box-shadow:0 0 0 3px #df55551a}
 .note-sync-dot.is-synced{background:#45a768;box-shadow:0 0 0 3px #45a7681a}
+
+/* Persian creation and last-edit timestamps for every note. */
+.note-dates,.note-timestamps{display:grid;gap:3px;color:var(--muted);font-size:10px;line-height:1.8;direction:rtl}
+.note-dates{margin-top:8px}
+.note-date{display:block;unicode-bidi:plaintext}
+.note-timestamps{margin:-12px 0 18px;padding:0 2px}
+.note-timestamps[hidden]{display:none}

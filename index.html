@@ -8,7 +8,7 @@
   <title>NoteNest | دفترچه یادداشت</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <style>.public-info{max-width:760px;margin:24px auto;padding:20px 24px;text-align:center;color:var(--text,#34332e)}.public-info h2{font-size:1.25rem}.public-info p{line-height:1.9}.public-info nav{display:flex;justify-content:center;gap:18px;flex-wrap:wrap}.public-info a{color:inherit;text-underline-offset:4px}</style>
-  <link rel="stylesheet" href="./styles.css?v=behnam-20261218-note-sync-dot-1">
+  <link rel="stylesheet" href="./styles.css?v=behnam-20261218-note-timestamps-1">
 </head>
 <body>
   <section class="vault-gate" id="vaultGate" aria-labelledby="vaultGateTitle">
@@ -198,6 +198,7 @@
           <button class="folder-choose-button" id="chooseNoteFolder" type="button">انتخاب پوشه</button>
           <select id="noteFolder" aria-label="پوشهٔ مقصد" hidden><option value="">انتخاب پوشه</option></select>
         </div>
+        <div class="note-timestamps" id="noteTimestamps" hidden aria-label="تاریخچهٔ یادداشت"></div>
         <label class="sr-only" for="noteTitle">عنوان یادداشت</label>
         <input id="noteTitle" class="title-input" aria-label="عنوان یادداشت" placeholder="عنوان یادداشت..." maxlength="180">
         <label class="sr-only" for="noteContent">متن یادداشت</label>
@@ -225,7 +226,7 @@
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./app.js?v=behnam-20261218-drive-first-notes-1"></script>
+  <script type="module" src="./app.js?v=behnam-20261218-persian-note-timestamps-1"></script>
   <script>
     // Register the preview worker in the background. App startup must never
     // wait for service-worker installation or controller takeover.
