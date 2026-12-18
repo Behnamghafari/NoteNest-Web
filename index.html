@@ -8,7 +8,7 @@
   <title>NoteNest | دفترچه یادداشت</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <style>.public-info{max-width:760px;margin:24px auto;padding:20px 24px;text-align:center;color:var(--text,#34332e)}.public-info h2{font-size:1.25rem}.public-info p{line-height:1.9}.public-info nav{display:flex;justify-content:center;gap:18px;flex-wrap:wrap}.public-info a{color:inherit;text-underline-offset:4px}</style>
-  <link rel="stylesheet" href="./styles.css?v=behnam-20261217-safe-publish-1">
+  <link rel="stylesheet" href="./styles.css?v=behnam-20261218-compact-sync-1">
 </head>
 <body>
   <section class="vault-gate" id="vaultGate" aria-labelledby="vaultGateTitle">
@@ -74,16 +74,26 @@
       </header>
       <section class="content-area">
         <div class="drive-toolbar" id="driveToolbar">
-          <div class="drive-account" id="driveAccount" aria-live="polite">
-            <span class="drive-account-dot" aria-hidden="true"></span>
-            <span class="drive-account-copy">
-              <strong id="driveAccountEmail">حساب گوگل متصل</strong>
-              <small id="driveSyncStatus">در انتظار همگام‌سازی</small>
-            </span>
+          <div class="drive-toolbar-main">
+            <div class="drive-account" id="driveAccount" aria-live="polite">
+              <span class="drive-account-dot" aria-hidden="true"></span>
+              <span class="drive-account-copy">
+                <strong id="driveAccountEmail">حساب گوگل متصل</strong>
+              </span>
+            </div>
+            <div class="drive-toolbar-actions">
+              <button class="drive-refresh" id="refreshDrive" type="button">
+                <span aria-hidden="true">↻</span> دریافت تغییرات
+              </button>
+              <button class="drive-details-toggle" id="driveDetailsToggle" type="button"
+                aria-label="نمایش جزئیات همگام‌سازی" aria-expanded="false" aria-controls="driveSyncDetails">
+                <span aria-hidden="true">⌄</span>
+              </button>
+            </div>
           </div>
-          <button class="drive-refresh" id="refreshDrive" type="button">
-            <span aria-hidden="true">↻</span> دریافت تغییرات
-          </button>
+          <div class="drive-sync-details" id="driveSyncDetails" hidden>
+            <small id="driveSyncStatus" aria-live="polite">در انتظار همگام‌سازی</small>
+          </div>
         </div>
         <section id="tasksPanel" class="tasks-panel" hidden>
           <div class="tasks-toolbar">
