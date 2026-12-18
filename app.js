@@ -435,6 +435,44 @@ import { clearNoteNestLocalData, LOCAL_REBUILD_PENDING_KEY } from "./local-reset
     $("driveSyncStatus").textContent = status;
   }
   function folderName(folderId) { return folderId ? (getFolderPath(folderId,state.folders) || "بدون پوشه") : "بدون پوشه"; }
+  function updateEditorFolderPath(folderId) {
+    const container=$("editorFolderLabel");
+    container.replaceChildren();
+    const byId=new Map(state.folders.map(folder=>[folder.id,folder]));
+    const chain=[],seen=new Set();
+    let current=folderId?byId.get(folderId):null;
+    while(current&&!seen.has(current.id)){
+      seen.add(current.id);
+      chain.unshift(current);
+      current=current.parentSyncId?byId.get(current.parentSyncId):null;
+    }
+    if(!chain.length){
+      const empty=document.createElement("span");
+      empty.className="note-folder-empty";
+      empty.textContent=folderId?"پوشه در دسترس نیست":"بدون پوشه";
+      container.append(empty);
+      return;
+    }
+    const icon=document.createElement("span");
+    icon.className="note-folder-icon";
+    icon.textContent="▱";
+    icon.setAttribute("aria-hidden","true");
+    container.append(icon);
+    chain.forEach((folder,index)=>{
+      if(index){
+        const separator=document.createElement("span");
+        separator.className="note-folder-separator";
+        separator.textContent="‹";
+        separator.setAttribute("aria-hidden","true");
+        container.append(separator);
+      }
+      const segment=document.createElement("span");
+      segment.className="note-folder-segment";
+      segment.textContent=folder.name;
+      container.append(segment);
+    });
+    container.setAttribute("aria-label","مسیر پوشه: "+chain.map(folder=>folder.name).join("، "));
+  }
   function visibleNotes() {
     let notes = [...state.notes];
     if (state.filter === "favorite") notes = notes.filter(n => n.favorite);
@@ -611,7 +649,7 @@ import { clearNoteNestLocalData, LOCAL_REBUILD_PENDING_KEY } from "./local-reset
     $("noteFolder").disabled=readOnlyMode||isViewingNote;
     renderFolderOptions(editorDraft.folderId);$("favoriteNote").textContent=editorDraft.favorite?"★":"☆";
     $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
-    $("editorFolderLabel").textContent=editorDraft.folderId?folderName(editorDraft.folderId):"هنوز انتخاب نشده";
+    updateEditorFolderPath(editorDraft.folderId);
     const timestamps=$("noteTimestamps");
     timestamps.replaceChildren();
     if(!editorIsNew){
@@ -687,7 +725,7 @@ import { clearNoteNestLocalData, LOCAL_REBUILD_PENDING_KEY } from "./local-reset
     if(existingIndex<0)state.notes.unshift({...editorDraft});
     else state.notes[existingIndex]={...editorDraft};
     $("saveState").textContent="در حال ذخیرهٔ امن…";
-    $("editorFolderLabel").textContent=folderName(folderId);
+    updateEditorFolderPath(folderId);
     $("deleteNote").style.visibility="visible";
     const saved=await persist();
     if(!saved){
@@ -706,7 +744,7 @@ import { clearNoteNestLocalData, LOCAL_REBUILD_PENDING_KEY } from "./local-reset
     editorDraft.title=$("noteTitle").value;
     editorDraft.content=$("noteContent").value;
     editorDraft.folderId=$("noteFolder").value||null;
-    $("editorFolderLabel").textContent=editorDraft.folderId?folderName(editorDraft.folderId):"هنوز انتخاب نشده";
+    updateEditorFolderPath(editorDraft.folderId);
     $("deleteNote").style.visibility=!editorIsNew&&(editorDraft.title||editorDraft.content)?"visible":"hidden";
     updateWordCount();
     updateSaveButtonState();

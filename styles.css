@@ -323,15 +323,29 @@ body.editor-open{overflow:hidden}
 @media(max-width:620px){.markdown-code-block pre code{font-size:11px;padding-inline:12px}.markdown-code-line::before{width:2.4em;margin-right:1em}.markdown-code-dot{width:10px;height:10px}}
 
 
-/* Keep the note title and its timestamps visible while the folder scrolls away. */
-.editor-body{overflow-y:auto;overscroll-behavior:contain}
-.note-heading-sticky{position:sticky;top:0;z-index:8;flex:0 0 auto;background:var(--surface);padding:8px 0 12px;margin:0 0 10px;border-bottom:1px solid var(--line)}
-.note-heading-sticky .title-input{display:block;margin:0 0 8px;padding:2px 0;background:var(--surface)}
-.note-heading-sticky .note-timestamps{margin:0;padding:0 2px 2px;background:var(--surface)}
-@media(max-width:620px){.note-heading-sticky{padding-top:6px;padding-bottom:10px}.note-heading-sticky .title-input{font-size:22px}}
-
-
-/* Keep the title and its timestamps pinned together; folder scrolls away. */
-.note-heading-sticky .title-input{text-align:right;direction:rtl;margin:0;padding:2px 0 8px}
-.note-heading-sticky{padding-bottom:6px;margin-bottom:8px}
-.note-heading-sticky .note-timestamps{display:flex;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;margin:0;padding:0 2px 2px;background:var(--surface)}
+/* Compact note heading: title and folder path share a row on desktop.
+   Nothing in the heading is sticky; the entire note scrolls naturally. */
+.editor-body{overflow-y:auto;overscroll-behavior:contain;padding-top:12px}
+.note-heading{flex:0 0 auto;min-width:0;margin:0 0 8px;padding:0 0 7px;border-bottom:1px solid var(--line)}
+.note-heading-main{display:flex;align-items:center;gap:9px;min-width:0}
+.note-heading-main .title-input{flex:1 1 250px;width:0;min-width:100px;margin:0;padding:2px 0;font-size:30px;text-align:right;direction:rtl}
+.note-folder-path{display:flex;align-items:center;gap:5px;flex:0 1 auto;min-width:0;max-width:48%;overflow-x:auto;white-space:nowrap;scrollbar-width:none;color:var(--muted);font-size:11px;line-height:1.6}
+.note-folder-path::-webkit-scrollbar{display:none}
+.note-folder-icon{color:var(--accent);font-size:14px;flex:0 0 auto}
+.note-folder-segment{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.note-folder-separator{color:var(--muted);opacity:.7;flex:0 0 auto}
+.note-folder-empty{font-size:10px;color:var(--muted)}
+.folder-choose-button{flex:0 0 auto;padding:5px 8px;font-size:10px}
+.note-timestamps{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;margin:3px 0 0;padding:0 1px 1px;background:transparent}
+.note-timestamps .note-date{font-size:9px}
+@media(min-width:621px){.editor-body{padding-top:12px;padding-bottom:18px}}
+@media(max-width:620px){
+  .editor-body{padding:8px 17px 14px}
+  .note-heading{margin-bottom:6px;padding-bottom:5px}
+  .note-heading-main{align-items:flex-start;flex-direction:column;gap:1px}
+  .note-heading-main .title-input{flex:none;width:100%;min-width:0;font-size:22px;padding:0}
+  .note-folder-path{max-width:100%;font-size:10px;gap:4px;min-height:17px}
+  .folder-choose-button{align-self:flex-start;margin-top:1px}
+  .note-timestamps{gap:8px;margin-top:2px}
+  .note-timestamps .note-date{font-size:8.5px}
+}

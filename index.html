@@ -194,16 +194,16 @@
         <div class="editor-actions"><button class="icon-button subtle" id="favoriteNote" aria-label="علاقه‌مندی">☆</button><button class="danger-button" id="deleteNote">حذف</button></div>
       </header>
       <div class="editor-body">
-        <div class="editor-meta">
-          <div class="editor-folder-current"><small>ذخیره در پوشه</small><strong id="editorFolderLabel">انتخاب نشده</strong></div>
-          <button class="folder-choose-button" id="chooseNoteFolder" type="button">انتخاب پوشه</button>
-          <select id="noteFolder" aria-label="پوشهٔ مقصد" hidden><option value="">انتخاب پوشه</option></select>
-        </div>
-        <div class="note-heading-sticky">
-          <label class="sr-only" for="noteTitle">عنوان یادداشت</label>
-          <input id="noteTitle" class="title-input" aria-label="عنوان یادداشت" placeholder="عنوان یادداشت..." maxlength="180">
+        <div class="note-heading" id="noteHeading">
+          <div class="note-heading-main">
+            <label class="sr-only" for="noteTitle">عنوان یادداشت</label>
+            <input id="noteTitle" class="title-input" aria-label="عنوان یادداشت" placeholder="عنوان یادداشت..." maxlength="180">
+            <div class="note-folder-path" id="editorFolderLabel" aria-label="مسیر پوشه"></div>
+            <button class="folder-choose-button" id="chooseNoteFolder" type="button">انتخاب پوشه</button>
+          </div>
           <div class="note-timestamps" id="noteTimestamps" hidden aria-label="تاریخچهٔ یادداشت"></div>
         </div>
+        <select id="noteFolder" aria-label="پوشهٔ مقصد" hidden><option value="">انتخاب پوشه</option></select>
         <label class="sr-only" for="noteContent">متن یادداشت</label>
         <div class="editor-mode-switch" id="editor-mode-switch" role="tablist" aria-label="حالت یادداشت"><button type="button" id="editorWriteMode" class="active" role="tab" aria-selected="true">ویرایش</button><button type="button" id="editorPreviewMode" role="tab" aria-selected="false">پیش‌نمایش</button></div>
         <textarea id="noteContent" class="content-input" placeholder="از اینجا بنویس..."></textarea>
