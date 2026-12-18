@@ -321,3 +321,11 @@ body.editor-open{overflow:hidden}
 .markdown-code-line::before{content:counter(code-line);display:inline-block;width:3em;margin-right:1.3em;color:#858585;text-align:right;user-select:none}
 .syntax-keyword{color:#c586c0}.syntax-string{color:#ce9178}.syntax-number,.syntax-literal{color:#b5cea8}.syntax-comment{color:#6a9955}.syntax-function{color:#dcdcaa}.syntax-identifier{color:#9cdcfe}.syntax-operator{color:#d4d4d4}
 @media(max-width:620px){.markdown-code-block pre code{font-size:11px;padding-inline:12px}.markdown-code-line::before{width:2.4em;margin-right:1em}.markdown-code-dot{width:10px;height:10px}}
+
+
+/* Keep the note title and its timestamps visible while the folder scrolls away. */
+.editor-body{overflow-y:auto;overscroll-behavior:contain}
+.note-heading-sticky{position:sticky;top:0;z-index:8;flex:0 0 auto;background:var(--surface);padding:8px 0 12px;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.note-heading-sticky .title-input{display:block;margin:0 0 8px;padding:2px 0;background:var(--surface)}
+.note-heading-sticky .note-timestamps{margin:0;padding:0 2px 2px;background:var(--surface)}
+@media(max-width:620px){.note-heading-sticky{padding-top:6px;padding-bottom:10px}.note-heading-sticky .title-input{font-size:22px}}
