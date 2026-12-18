@@ -23,7 +23,7 @@ import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
 import { renderMarkdown } from "./markdown-renderer.js?v=note-markdown-2";
 import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } from "./app-lock.js?v=app-lock-1";
-import { clearNoteNestLocalData, LOCAL_REBUILD_PENDING_KEY } from "./local-reset.js?v=local-reset-1";
+import { clearNoteNestLocalData, LOCAL_REBUILD_PENDING_KEY } from "./local-reset.js?v=local-reset-2";
 
 (() => {
   "use strict";
