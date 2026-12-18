@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isNoteDriveSynced, markSharedNotesSynced, markAcknowledgedNotesSynced } from "./note-sync-status.js";
+import { isNoteDriveSynced, markSharedNotesSynced, markAcknowledgedNotesSynced, markNotesMatchingRemoteSnapshot } from "./note-sync-status.js";
 
 const folders = [
   { id: "shared-root", name: "Shared", parentSyncId: null, syncOverride: true },
@@ -37,4 +37,24 @@ test("only note revisions in a successfully published batch are marked green", (
   assert.equal(isNoteDriveSynced(marked[0], folders), true);
   assert.equal(isNoteDriveSynced(marked[1], folders), false);
   assert.equal(isNoteDriveSynced(marked[2], folders), false);
+});
+
+test("cached notes turn green only when their exact revision exists in the Drive snapshot", () => {
+  const localNotes = [
+    { id: "same-revision", folderId: "shared-root", updatedAt: 41, driveSyncedAt: null },
+    { id: "newer-local-edit", folderId: "shared-root", updatedAt: 43, driveSyncedAt: 42 },
+    { id: "not-on-drive", folderId: "shared-root", updatedAt: 44, driveSyncedAt: 44 },
+    { id: "private-note", folderId: "private-root", updatedAt: 45, driveSyncedAt: null }
+  ];
+  const remoteNotes = [
+    { syncId: "same-revision", updatedAt: 41 },
+    { syncId: "newer-local-edit", updatedAt: 42 },
+    { syncId: "private-note", updatedAt: 45 }
+  ];
+  const reconciled = markNotesMatchingRemoteSnapshot(localNotes, folders, remoteNotes);
+  assert.equal(isNoteDriveSynced(reconciled[0], folders), true);
+  assert.equal(isNoteDriveSynced(reconciled[1], folders), false, "newer local edit must stay red");
+  assert.equal(isNoteDriveSynced(reconciled[2], folders), false, "missing Drive record must stay red");
+  assert.equal(isNoteDriveSynced(reconciled[3], folders), false, "private note must stay red");
+  assert.equal(localNotes[0].driveSyncedAt, null, "input snapshot is not mutated");
 });

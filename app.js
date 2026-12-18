@@ -17,7 +17,7 @@ import { syncNamespaceForAccount as resolveSyncNamespace } from "./sync-namespac
 import { prepareSnapshotOutboxBatches, publishPendingOutbox } from "./vault-sync-outbox.js";
 import { buildSnapshotChanges } from "./vault-sync-diff.js";
 import { decideNotesSyncDirection } from "./vault-sync-guard.js";
-import { isNoteDriveSynced, markSharedNotesSynced, markAcknowledgedNotesSynced } from "./note-sync-status.js?v=note-sync-status-1";
+import { isNoteDriveSynced, markSharedNotesSynced, markAcknowledgedNotesSynced, markNotesMatchingRemoteSnapshot } from "./note-sync-status.js?v=note-sync-status-2";
 import { createTasksController } from "./tasks-ui.js";
 import { createPasswordManagerController } from "./password-manager-ui.js";
 import { buildFolderTree, getFolderPath } from "./folder-tree.js?v=note-folders-1";
@@ -236,9 +236,10 @@ import { createAppLockRecord, isValidAppLockPassword, verifyAppLockPassword } fr
       }
     }
     applySnapshot(selectedSnapshot);
-    if (selectedSnapshot === remoteSnapshot) {
-      state.notes = markSharedNotesSynced(state.notes, state.folders);
-    }
+    // A cached local snapshot may be newer overall while still containing
+    // individual note revisions that exactly match the authenticated Drive
+    // snapshot. Mark only those exact revisions as Drive-acknowledged.
+    state.notes = markNotesMatchingRemoteSnapshot(state.notes, state.folders, remoteSnapshot.notes);
     return selectedSnapshot;
   }
 
